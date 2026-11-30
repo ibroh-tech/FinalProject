@@ -4,10 +4,10 @@ Dissertation project by Ibrohim. The assistant reads an OpenAPI specification, a
 (Google Gemini) for structured JSON test definitions, validates them, executes them with
 REST Assured against a sample Spring Boot API, and evaluates the result with JaCoCo and PIT.
 
-**Current status: Week 3 complete on the `develop` branch** — the sample API exposes 15
-validated endpoints (users, products, orders, authentication), a unified JSON error format,
-and 24 REST Assured integration tests. `main` currently contains Weeks 1–2; Week 3 is not
-merged into `main` yet.
+**Current status: Week 4 complete on the `develop` branch** — the sample API exposes 15
+documented endpoints, a generated OpenAPI specification, 30 manual REST Assured tests, and a
+JaCoCo baseline of **94.24% line / 78.72% branch** coverage. `main` currently contains Weeks
+1–2; Weeks 3–4 are not merged into `main` yet.
 
 ## Repository layout
 
@@ -128,7 +128,8 @@ Stop the applications with `Ctrl+C`. Stop the database with `docker compose down
 | POST | `/api/auth/login` | 200 | 400, 401 invalid credentials |
 | POST | `/api/auth/refresh` | 200 | 400, 401 invalid/expired/reused token |
 
-The full rule set is in [`docs/sample-api-rules.md`](docs/sample-api-rules.md).
+The full rule set is in [`docs/sample-api-rules.md`](docs/sample-api-rules.md). The 15 count
+excludes springdoc's `/v3/api-docs` and `/swagger-ui.html` documentation endpoints.
 
 ### Validation rules
 
@@ -186,7 +187,22 @@ All errors use one shape:
 }
 ```
 
-## 4. Run the tests
+## API specification (Week 4)
+
+- Generated specification: [`docs/openapi.json`](docs/openapi.json) — 10 paths and 15 operations.
+- Every operation documents its success and error status codes, request body schema, and the
+  shared `ErrorResponse` schema.
+- Swagger UI: `http://localhost:8080/swagger-ui.html` while the application is running.
+- Raw OpenAPI JSON: `http://localhost:8080/v3/api-docs`.
+
+To regenerate after changing controllers:
+
+```bash
+# with sample-api running on :8080
+curl -s http://localhost:8080/v3/api-docs | python -m json.tool > docs/openapi.json
+```
+
+## 4. Run the tests and coverage
 
 REST Assured tests start the application on a random port and use the local `sample_api`
 database. They delete rows from `users`, `products`, `orders`, `accounts`, and `auth_sessions`
@@ -197,22 +213,35 @@ Windows:
 
 ```powershell
 cd sample-api
-.\mvnw.cmd test
+.\mvnw.cmd clean verify
 ```
 
 Bash:
 
 ```bash
-cd sample-api && ./mvnw test
+cd sample-api && ./mvnw clean verify
 ```
+
+`verify` runs the 30 manual tests with the JaCoCo agent and generates the coverage report. Open
+`sample-api/target/site/jacoco/index.html` in a browser, or read
+`sample-api/target/site/jacoco/jacoco.csv`.
+
+Current manual baseline: **30 tests, 94.24% line coverage, 78.72% branch coverage**. The full
+breakdown and timing caveats are in [`docs/baseline.md`](docs/baseline.md).
 
 `UserApiTest` contains the five required tests for `POST /api/users` (valid creation, blank
 name, invalid email, age out of range, duplicate email). `UserCrudApiTest` and
 `ProductApiTest` cover the remaining user/product CRUD endpoints. `OrderApiTest` covers order
 creation, totals, stock conflicts, status transitions, cancellation rules, and error shape.
 `AuthApiTest` covers register, login, refresh rotation, duplicate accounts, and 401/400 errors.
-`ErrorResponseTest` verifies the unified 404 and 405 responses. The suite currently has
-**24 tests**.
+`ErrorResponseTest` verifies the unified 404 and 405 responses. `ManualBoundaryTest` adds the
+six boundary cases (age 1/120, zero price/stock, order quantity 1/1000, and quantity 1001).
+
+To run only the tests without the coverage report:
+
+```powershell
+.\mvnw.cmd clean test
+```
 
 To build without starting PostgreSQL, skip the integration tests:
 
@@ -243,6 +272,8 @@ The API key will never be stored in this repository.
 
 - [`docs/architecture.md`](docs/architecture.md) — planned architecture, components, data flow, decisions.
 - [`docs/sample-api-rules.md`](docs/sample-api-rules.md) — all 15 endpoints, validation rules, error format, business rules.
+- [`docs/openapi.json`](docs/openapi.json) — generated OpenAPI 3 specification.
+- [`docs/baseline.md`](docs/baseline.md) — 30-test manual baseline and JaCoCo coverage.
 - [`docs/literature.md`](docs/literature.md) — notes on five LLM test-generation papers.
 - [`docs/progress.md`](docs/progress.md) — weekly progress log and verification records.
 
@@ -286,5 +317,21 @@ The API key will never be stored in this repository.
 | All endpoints work | Done — 24 tests pass |
 | `mvn clean package` | BUILD SUCCESS with 24 tests |
 | Branch policy | Week 3 is on `develop`; `main` is unchanged |
+
+### Week 4
+
+| Requirement | Status |
+|-------------|--------|
+| springdoc-openapi added | Done — version 2.8.17 |
+| Status codes and schemas documented with annotations | Done — every operation, DTO, and error schema |
+| `docs/openapi.json` complete and accurate | Done — 10 paths, 15 operations, 12 schemas |
+| 25–30 manual JUnit 5 + REST Assured tests | Done — 30 tests |
+| Positive, negative, and boundary cases | Done — user/product/order/auth/error/boundary suites |
+| JaCoCo configured | Done — agent + HTML/XML/CSV report |
+| Manual suite passes | Done — 30 tests, 0 failures |
+| Baseline coverage recorded | Done — 94.24% line, 78.72% branch in `docs/baseline.md` |
+| JaCoCo report opens | Done — `sample-api/target/site/jacoco/index.html` |
+| `mvn clean verify` | BUILD SUCCESS with 30 tests |
+| Branch policy | Week 4 is on `develop`; `main` is unchanged |
 
 See [`docs/progress.md`](docs/progress.md) for the exact commands and observed output.

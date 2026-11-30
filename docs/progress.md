@@ -330,3 +330,107 @@ Unified error body:
 
 Add springdoc-openapi, document every endpoint and status code, save `docs/openapi.json`, write
 the 25–30 manual JUnit 5 + REST Assured baseline, configure JaCoCo, and record baseline coverage.
+
+## Week 4 — OpenAPI, manual baseline, coverage
+
+**Goal:** the specification and the manual test baseline.
+
+**Dates:** 2026-11-30
+
+**Branch:** `develop` (not merged into `main`; `main` remains at Week 2).
+
+### Tasks from the brief
+
+- [x] Add springdoc-openapi; document status codes and request schemas with annotations.
+- [x] Save the generated specification as `docs/openapi.json`.
+- [x] Write 25–30 manual JUnit 5 + REST Assured tests covering positive, negative, and boundary cases.
+- [x] Configure JaCoCo.
+- [x] Record line and branch coverage of the manual suite in `docs/baseline.md`.
+- [x] Log how long writing the tests took.
+
+### What was built
+
+| Area | Result |
+|------|--------|
+| Dependency | `springdoc-openapi-starter-webmvc-ui` 2.8.17 |
+| API docs | `/v3/api-docs` (JSON), `/swagger-ui.html` (UI), custom `OpenAPI` info/server/security scheme |
+| Annotations | `@Tag`, `@Operation`, `@Parameter`, `@ApiResponse(s)`, and `@Schema` on every controller and DTO |
+| Specification | `docs/openapi.json` — 10 paths, 15 operations, 12 schemas, documented success/error codes |
+| Manual suite | 30 tests: the 24 Week 2–3 tests + 6 new boundary tests (`ManualBoundaryTest`) |
+| Boundary tests | age 1/120, zero price/stock, order quantity 1/1000, quantity 1001 rejection |
+| Coverage | JaCoCo 0.8.16 bound to `verify`; HTML, XML, and CSV reports |
+| Baseline | `docs/baseline.md` with per-package coverage, uncovered areas, timing, and caveats |
+
+OpenAPI shape verified:
+
+- `GET /v3/api-docs` returned 200.
+- `GET /swagger-ui.html` returned 302 to the UI.
+- 10 paths and 15 operations are present, matching the 15 endpoint inventory.
+- Every operation documents its success status and relevant error statuses.
+- Request bodies reference `UserRequest`, `ProductRequest`, `OrderRequest`, `OrderUpdateRequest`,
+  `RegisterRequest`, `LoginRequest`, and `RefreshTokenRequest`.
+- Error responses reference the shared `ErrorResponse` schema.
+- Response schemas include `UserResponse`, `ProductResponse`, `OrderResponse`, and `AuthResponse`.
+
+### Verification record
+
+| Check | Command | Result |
+|-------|---------|--------|
+| Manual suite + coverage | `mvn -B -ntp clean verify` in `sample-api/` | BUILD SUCCESS; 30 tests, 0 failures |
+| Test classes | Surefire | User 5, user CRUD 1, product 1, order 8, auth 7, error 2, boundary 6 |
+| JaCoCo report | `target/site/jacoco/index.html` | Generated; file exists |
+| Coverage totals | `jacoco.csv` | 327/347 lines = **94.24%**; 37/47 branches = **78.72%** |
+| Per-package coverage | `jacoco.csv` | user 98.00/75.00; product 98.36/75.00; order 98.10/79.31; auth 92.68/87.50; common 82.61/50.00 |
+| OpenAPI JSON | `/v3/api-docs`, saved to `docs/openapi.json` | 10 paths, 15 operations, 12 schemas |
+| Swagger UI | `/swagger-ui.html` | 302 redirect to UI |
+| Baseline document | `docs/baseline.md` | Complete with coverage table, gaps, timing, and reproduction steps |
+
+### Main uncovered areas
+
+- Generic 500 handler and `DataIntegrityViolationException` mapping are not triggered.
+- Malformed JSON and type-mismatch handlers are not triggered.
+- `SampleApiApplication.main` is not called by `@SpringBootTest`.
+- Some `AuthSession`/`Account` getters and constructor lines are unused.
+- A few `OrderService` transition/quantity branches and one update branch in each of
+  `UserService`/`ProductService` remain uncovered.
+- Expired-refresh-session branch in `AuthService` is not exercised.
+
+These are recorded in `docs/baseline.md` rather than hidden.
+
+### Decisions made
+
+1. The manual baseline is all 30 hand-written tests, not only the six Week 4 additions.
+2. Six boundary tests were added to reach the 25–30 target without duplicating every existing case.
+3. Every operation and DTO is explicitly annotated, instead of relying on inferred responses.
+4. The generated OpenAPI JSON is committed so Week 5 has a stable input even if the app changes.
+5. JaCoCo runs during `verify` and writes HTML/XML/CSV; `verify` is the canonical baseline command.
+6. Per-package coverage is recorded alongside the overall number to show where gaps are.
+7. Timing is recorded as agent wall-clock, with an explicit threat-to-validity note.
+8. Week 4 stays on `develop`.
+
+### Known problems / risks
+
+- The 30-test suite is agent-authored; its timing is not a fair human manual-development baseline.
+  A defensible dissertation comparison needs either human timing or an explicit AI-assisted label.
+- `docs/openapi.json` is generated manually from a running app. If controllers change and the file
+  is not regenerated, it will drift from the code.
+- The OpenAPI spec documents a bearer scheme but no endpoint requires it yet.
+- `mvn clean verify` requires PostgreSQL to be running because tests use the development database.
+- Coverage gaps remain around uncommon error paths and entity accessors.
+- Springdoc 2.8.17 is pinned for Spring Boot 3.5 compatibility; upgrading Spring Boot may require a
+  springdoc upgrade.
+- `target/site/jacoco` is build output and is not committed; only the recorded numbers are.
+
+### Week 4 summary (5 lines)
+
+1. Added springdoc 2.8.17, annotated all 15 operations and DTOs, and committed `docs/openapi.json`.
+2. Added six boundary tests so the manual baseline totals 30 JUnit 5 + REST Assured tests.
+3. Configured JaCoCo on `verify` with HTML/XML/CSV reports and recorded 94.24% line / 78.72% branch coverage.
+4. Verified the OpenAPI spec, Swagger UI, 30 passing tests, and `docs/baseline.md`.
+5. Work is on `develop`; limits: agent-authored timing, manual spec regeneration, coverage gaps.
+
+### Next week (Week 5)
+
+In `/assistant-backend`, add Swagger Parser; implement the `EndpointInfo` model and OpenAPI
+analysis; add JPA entities/repositories for projects and endpoints; expose create-project,
+upload-specification, and list-endpoints endpoints; test the analyzer against `docs/openapi.json`.

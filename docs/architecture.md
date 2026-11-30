@@ -1,10 +1,10 @@
 # Architecture
 
-Status: **Week 3 baseline**. This document describes the target architecture and clearly marks
+Status: **Week 4 baseline**. This document describes the target architecture and clearly marks
 what exists today. The monorepo, PostgreSQL environment, and both Spring Boot skeletons exist;
-`sample-api` now has 15 validated endpoints (users, products, orders, authentication), a unified
-error format, and 24 REST Assured tests. The assistant side is still a skeleton. Week 3 work is
-on the `develop` branch; `main` contains Weeks 1–2.
+`sample-api` now has 15 documented endpoints, a committed OpenAPI specification, 30 manual REST
+Assured tests, and a JaCoCo baseline (94.24% line / 78.72% branch). The assistant side is still a
+skeleton. Weeks 3–4 are on the `develop` branch; `main` contains Weeks 1–2.
 
 ## 1. Purpose
 
@@ -48,7 +48,7 @@ definitions). Java code validates that data and builds the HTTP requests itself.
 | 6 | Execution Engine | Build REST Assured calls, run, record results | Planned, Week 9 |
 | 7 | Evaluation Engine | JaCoCo, PIT, defect detection, timings | Planned, Weeks 10–12 |
 | 8 | PostgreSQL | Projects, endpoints, generations, tests, executions, reports | Running, Week 1 |
-| 9 | Sample API | 10–15 endpoints used as the system under test | 15 endpoints, Weeks 2–3 |
+| 9 | Sample API | 10–15 endpoints used as the system under test | 15 documented endpoints, Weeks 2–4 |
 
 ## 4. Target data flow
 
@@ -152,8 +152,24 @@ refresh tokens rotate. Full details are in `docs/sample-api-rules.md`.
 Tests: `UserApiTest` covers the five required `POST /api/users` cases; `UserCrudApiTest` and
 `ProductApiTest` cover user/product CRUD; `OrderApiTest` covers order lifecycle and conflict
 rules; `AuthApiTest` covers register/login/refresh; `ErrorResponseTest` covers unified 404/405
-responses. The suite has 24 tests and runs against the local `sample_api` database, cleaning its
-tables around each test.
+responses; `ManualBoundaryTest` adds six boundary cases. The suite has 30 tests and runs against
+the local `sample_api` database, cleaning its tables around each test.
+
+### 5.2 API documentation and baseline (Week 4)
+
+- `springdoc-openapi` 2.8.17 publishes `/v3/api-docs` and Swagger UI at `/swagger-ui.html`.
+- Every controller and DTO is annotated with OpenAPI metadata: operation summaries, path
+  parameters, request schemas, success responses, error status codes, and the shared
+  `ErrorResponse` schema. A bearer-token security scheme is documented for future use.
+- The generated specification is committed as `docs/openapi.json` (10 paths, 15 operations,
+  12 schemas).
+- The manual baseline is 30 JUnit 5 + REST Assured tests: the 24 Week 2–3 tests plus six
+  boundary tests (age 1/120, zero price/stock, order quantity 1/1000, quantity 1001 rejection).
+- JaCoCo 0.8.16 is bound to `verify` and generates HTML, XML, and CSV reports. The baseline is
+  **94.24% line / 78.72% branch** coverage; see `docs/baseline.md` for per-package numbers and
+  the uncovered-path list.
+- Timing caveat: recorded authoring time is agent wall-clock, not human effort, and earlier
+  Weeks 2–3 authoring durations were not instrumented.
 
 ## 6. Runtime topology (development)
 
@@ -272,11 +288,24 @@ three times because output varies. Report failures honestly.
 | Validation `details` array | Gives clients field-level reasons while keeping the top-level shape stable. |
 | Week 3 on `develop` | Keeps `main` at the verified Week 2 state until review/merge. |
 
-## 14. Deliberately not implemented yet
+## 14. Week 4 decisions
+
+| Decision | Rationale |
+|----------|-----------|
+| springdoc-openapi 2.8.17 | Compatible with Spring Boot 3.5 and generates OpenAPI 3 + Swagger UI. |
+| Explicit annotations on every operation and DTO | Status codes, request schemas, and the error schema are documented rather than guessed by the generator. |
+| Commit `docs/openapi.json` | The API Analyzer in Week 5 needs a stable specification to parse and test against. |
+| Reference `ErrorResponse` from every error response | Keeps the published contract aligned with the runtime error shape. |
+| 30-test manual baseline (24 existing + 6 boundary tests) | Reaches the 25–30 target and covers positive, negative, and boundary cases. |
+| JaCoCo bound to `verify` with HTML/XML/CSV | One command produces the coverage evidence; CSV is easy to parse for later reports. |
+| Record coverage and timing caveats in `docs/baseline.md` | The baseline must be reproducible and honest about agent-authored timing. |
+| No mutation testing yet | PIT is scheduled for Week 11; keep the Week 4 baseline focused on coverage. |
+
+## 15. Deliberately not implemented yet
 
 - Assistant-side controllers, entities, repositories, services, and any AI call.
-- Springdoc/OpenAPI publishing (Week 4), Swagger Parser (Week 5), Gemini provider (Week 6).
-- JaCoCo, PIT, assistant execution/evaluation flow, database-backed test definitions (Weeks 8–12).
+- Swagger Parser in the assistant (Week 5), Gemini provider (Week 6).
+- PIT, assistant execution/evaluation flow, database-backed test definitions (Weeks 8–12).
 - React dashboard (Week 13) and local Ollama provider (bonus, only if schedule allows).
 - Token validation on protected endpoints: authentication is a standalone workflow for now.
 - Stock reservation/decrement and payment processing: deliberately simplified.

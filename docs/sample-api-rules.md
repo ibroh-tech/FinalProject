@@ -6,6 +6,9 @@ defects. There are exactly **15 endpoints**: 4 users, 4 products, 4 orders, 3 au
 
 Base URL in development: `http://localhost:8080`. All request and response bodies are JSON.
 
+Springdoc's `/v3/api-docs` and `/swagger-ui.html` are documentation endpoints and are **not**
+counted in the 15 business endpoints.
+
 ## 1. Endpoint inventory
 
 | # | Method | Path | Success | Error statuses |
