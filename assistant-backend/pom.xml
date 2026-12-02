@@ -19,6 +19,7 @@
 
     <properties>
         <java.version>17</java.version>
+        <swagger-parser.version>2.1.49</swagger-parser.version>
     </properties>
 
     <dependencies>
@@ -38,6 +39,11 @@
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
             <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.swagger.parser.v3</groupId>
+            <artifactId>swagger-parser</artifactId>
+            <version>${swagger-parser.version}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

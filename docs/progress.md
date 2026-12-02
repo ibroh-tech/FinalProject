@@ -434,3 +434,113 @@ These are recorded in `docs/baseline.md` rather than hidden.
 In `/assistant-backend`, add Swagger Parser; implement the `EndpointInfo` model and OpenAPI
 analysis; add JPA entities/repositories for projects and endpoints; expose create-project,
 upload-specification, and list-endpoints endpoints; test the analyzer against `docs/openapi.json`.
+
+## Week 5 — API Analyzer and database
+
+**Goal:** the assistant understands an OpenAPI file.
+
+**Dates:** 2026-12-02
+
+**Branch:** `develop` (not merged into `main`; `main` remains at Week 2).
+
+### Tasks from the brief
+
+- [x] Add Swagger Parser to `assistant-backend`.
+- [x] Create an `EndpointInfo` model (method, path, parameters, request schema, required fields, response statuses).
+- [x] Add JPA entities and repositories for projects and `api_endpoints`.
+- [x] Add endpoints to create a project, upload a specification, and list extracted endpoints.
+- [x] Write unit tests using `docs/openapi.json`.
+- [x] Uploading the sample spec stores all 15 operations; the list endpoint returns correct data.
+
+### What was built
+
+| Area | Result |
+|------|--------|
+| Dependency | `io.swagger.parser.v3:swagger-parser` 2.1.49 |
+| Analyzer | `OpenApiAnalyzer` parses OpenAPI 3.0/3.1 and returns one `EndpointInfo` per operation |
+| Model | `EndpointInfo` + `EndpointParameter`; request schema is a Jackson `JsonNode` |
+| Projects | `Project` entity, repository, service, controller, DTOs, 404 exception |
+| Endpoints | `ApiEndpoint` entity (project FK, method, path, JSON payloads), repository |
+| Database | `projects` and `api_endpoints` created in `assistant_db` |
+| API | `POST /api/projects`, `POST /api/projects/{id}/specification`, `GET /api/projects/{id}/endpoints` |
+| Tests | 7 analyzer unit tests + 4 project API integration tests = 11 tests |
+
+Analyzer details:
+
+- Parses path-level and operation-level parameters, resolving parameter `$ref`s.
+- Resolves request-body `$ref` and top-level schema `$ref`s.
+- Captures `application/json` request schema as JSON, plus its `required` list.
+- Captures numeric response statuses; keys such as `default`/`2XX` are skipped.
+- Supports OpenAPI 3.0 via `Json` and OpenAPI 3.1 via `Json31` schema serialization.
+- Reads path parameter types from both `Schema.getType()` and 3.1 `Schema.getTypes()`.
+- Rejects empty, malformed, pathless, or operation-less specifications with 400.
+
+Persistence details:
+
+- `projects`: `id`, `name`, `description`, `created_at`.
+- `api_endpoints`: `id`, `project_id`, `method`, `path`, `parameters_json`, `request_schema_json`,
+  `required_fields_json`, `response_statuses_json`.
+- Unique constraint `(project_id, method, path)`; index on `project_id`.
+- Re-upload deletes the project's old endpoint rows and inserts the new set in one transaction.
+- Endpoint list is returned ordered by path then method.
+
+API behaviour:
+
+- Create project returns 201 with id/name/description/createdAt.
+- Specification upload returns 200 with `projectId` and `endpointCount`.
+- Invalid spec returns 400; unknown project returns 404.
+- No project-list endpoint yet.
+
+### Verification record
+
+| Check | Command | Result |
+|-------|---------|--------|
+| Build + tests | `mvn -B -ntp clean package` in `assistant-backend/` | BUILD SUCCESS; 11 tests, 0 failures |
+| Analyzer tests | `OpenApiAnalyzerTest` | 7 passed |
+| Project API tests | `ProjectApiTest` | 4 passed |
+| Sample spec operations | analyzer over `docs/openapi.json` | 15 operations across 10 paths |
+| Upload persistence | integration test | 15 `api_endpoints` rows inserted |
+| List endpoint | integration test | 15 endpoints returned with schema/fields/statuses |
+| Re-upload | integration test | still 15 rows; replacements, no duplicates |
+| Invalid spec | integration test | 400 |
+| Missing project | integration test | 404 |
+| OpenAPI versions | unit tests | 3.1 sample spec + minimal 3.0 spec parse correctly |
+| Database schema | `psql -d assistant_db` | `projects`, `api_endpoints`; unique constraint and FK present |
+
+### Decisions made
+
+1. Use Swagger Parser 2.1.49 because it handles both OpenAPI 3.0 and 3.1.
+2. Represent the request schema as a `JsonNode`, not a quoted JSON string, so API clients and future prompts can use it directly.
+3. Store endpoint lists/schemas as JSON `TEXT` columns for a simple first schema; normalise later only if querying requires it.
+4. Enforce `(project_id, method, path)` uniqueness and replace endpoints on re-upload for idempotency.
+5. Accept raw OpenAPI JSON rather than multipart; it is simpler for curl, tests, and the future UI.
+6. Use `Json31` for 3.1 schemas because plain `Json` omitted JSON Schema 2020-12 type information.
+7. Keep Week 5 scoped to create/upload/list; no project list or update/delete endpoints yet.
+8. Keep Week 5 on `develop`.
+
+### Known problems / risks
+
+- Specification upload only accepts a raw JSON body; multipart file upload is not implemented.
+- JSON payloads in `api_endpoints` are not normalised, so querying by parameter or required field needs application-side parsing.
+- The raw OpenAPI document is not stored, only the extracted endpoints. Re-upload is required if the analyzer changes.
+- Response keys such as `default` or `2XX` are skipped because `responseStatuses` is numeric.
+- Nested `$ref`s below the request body's top-level schema may remain unresolved in the stored schema.
+- No global error handler in the assistant yet; 400/404 use Spring Boot's default error body.
+- No project-list/update/delete endpoints, no authentication, and no CORS for the future UI.
+- Integration tests use the development `assistant_db` and delete `projects`/`api_endpoints` rows.
+- `ddl-auto: update` is still the schema strategy; migrations are needed before the experiment.
+- The assistant does not yet publish its own OpenAPI documentation.
+
+### Week 5 summary (5 lines)
+
+1. Added Swagger Parser 2.1.49, `EndpointInfo`, and an analyzer for OpenAPI 3.0/3.1 operations.
+2. Added `projects` and `api_endpoints` JPA entities, repositories, and transactional persistence.
+3. Added create-project, upload-specification, and list-endpoints REST endpoints.
+4. Verified the sample spec stores 15 operations and returns the correct schemas/fields/statuses; 11 tests pass.
+5. Work is on `develop`; limits are raw-only upload, JSON text storage, no project list, and no assistant error handler yet.
+
+### Next week (Week 6)
+
+Create the `AiProvider` interface, `MockAiProvider`, and `GeminiAiProvider` using Spring `RestClient`;
+read `GEMINI_API_KEY` from the environment; configure model/base URL/timeout/retries; add retry
+with backoff and persist every request/raw response in `test_generations`; keep tests on the mock.

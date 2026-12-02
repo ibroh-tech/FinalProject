@@ -4,10 +4,11 @@ Dissertation project by Ibrohim. The assistant reads an OpenAPI specification, a
 (Google Gemini) for structured JSON test definitions, validates them, executes them with
 REST Assured against a sample Spring Boot API, and evaluates the result with JaCoCo and PIT.
 
-**Current status: Week 4 complete on the `develop` branch** — the sample API exposes 15
-documented endpoints, a generated OpenAPI specification, 30 manual REST Assured tests, and a
-JaCoCo baseline of **94.24% line / 78.72% branch** coverage. `main` currently contains Weeks
-1–2; Weeks 3–4 are not merged into `main` yet.
+**Current status: Week 5 complete on the `develop` branch** — the assistant backend can now
+create projects, upload an OpenAPI specification, extract all 15 sample-API operations, store
+them in PostgreSQL, and return them through its REST API. The sample API still has 15 documented
+endpoints, 30 manual tests, and a 94.24% line / 78.72% branch JaCoCo baseline. `main` contains
+Weeks 1–2; Weeks 3–5 are on `develop`.
 
 ## Repository layout
 
@@ -249,6 +250,52 @@ To build without starting PostgreSQL, skip the integration tests:
 .\mvnw.cmd clean package -DskipTests
 ```
 
+## Assistant backend: API Analyzer (Week 5)
+
+`assistant-backend` runs on port **8081** and uses the separate `assistant_db` database. It uses
+Swagger Parser 2.1.49 to read OpenAPI 3.0/3.1 specifications and store one row per operation.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| POST | `/api/projects` | Create a testing project |
+| POST | `/api/projects/{id}/specification` | Upload raw OpenAPI JSON; extracts and stores all operations |
+| GET | `/api/projects/{id}/endpoints` | List extracted endpoints for the project |
+
+Each extracted endpoint contains:
+
+- `method` and `path`
+- `parameters` (name, location, required, schema type)
+- `requestSchema` (JSON schema, or `null` for operations without a body)
+- `requiredFields`
+- `responseStatuses`
+
+Re-uploading a specification replaces the project's existing endpoint rows, so the operation is
+idempotent. Invalid specifications return 400; an unknown project returns 404.
+
+Example:
+
+```bash
+# Create a project
+curl -s -X POST http://localhost:8081/api/projects \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Sample API","description":"Week 5 analyzer test"}'
+
+# Upload the generated spec (use the id returned above)
+curl -s -X POST http://localhost:8081/api/projects/1/specification \
+  -H "Content-Type: application/json" \
+  --data-binary @docs/openapi.json
+
+# List the extracted endpoints
+curl -s http://localhost:8081/api/projects/1/endpoints
+```
+
+Assistant tests (7 analyzer unit tests + 4 project API integration tests = 11 tests):
+
+```powershell
+cd assistant-backend
+.\mvnw.cmd test
+```
+
 ## Configuration
 
 All settings have local development defaults. Override them with environment variables
@@ -333,5 +380,21 @@ The API key will never be stored in this repository.
 | JaCoCo report opens | Done — `sample-api/target/site/jacoco/index.html` |
 | `mvn clean verify` | BUILD SUCCESS with 30 tests |
 | Branch policy | Week 4 is on `develop`; `main` is unchanged |
+
+### Week 5
+
+| Requirement | Status |
+|-------------|--------|
+| Swagger Parser added to `assistant-backend` | Done — version 2.1.49 |
+| `EndpointInfo` model | Done — method, path, parameters, request schema, required fields, response statuses |
+| JPA entities and repositories for projects/endpoints | Done — `projects`, `api_endpoints` |
+| Create project endpoint | Done — `POST /api/projects` |
+| Upload specification endpoint | Done — raw OpenAPI JSON, replaces previous endpoints |
+| List extracted endpoints | Done — `GET /api/projects/{id}/endpoints` |
+| Upload sample spec stores all endpoints | Done — 15 operations stored |
+| GET endpoints returns correct data | Done — project API tests cover count, schema, replacement, 404, and 400 |
+| Unit tests using `docs/openapi.json` | Done — 4 analyzer tests parse the sample spec (7 analyzer tests total) |
+| `mvn clean package` in assistant-backend | BUILD SUCCESS with 11 tests |
+| Branch policy | Week 5 is on `develop`; `main` is unchanged |
 
 See [`docs/progress.md`](docs/progress.md) for the exact commands and observed output.

@@ -1,10 +1,11 @@
 # Architecture
 
-Status: **Week 4 baseline**. This document describes the target architecture and clearly marks
-what exists today. The monorepo, PostgreSQL environment, and both Spring Boot skeletons exist;
-`sample-api` now has 15 documented endpoints, a committed OpenAPI specification, 30 manual REST
-Assured tests, and a JaCoCo baseline (94.24% line / 78.72% branch). The assistant side is still a
-skeleton. Weeks 3–4 are on the `develop` branch; `main` contains Weeks 1–2.
+Status: **Week 5 baseline**. This document describes the target architecture and clearly marks
+what exists today. The monorepo, PostgreSQL environment, and both Spring Boot applications exist.
+`sample-api` has 15 documented endpoints, 30 manual tests, and a JaCoCo baseline. The assistant
+backend now creates projects, parses uploaded OpenAPI specifications with Swagger Parser, stores
+`api_endpoints`, and lists them. AI integration is still pending. Weeks 3–5 are on the `develop`
+branch; `main` contains Weeks 1–2.
 
 ## 1. Purpose
 
@@ -41,13 +42,13 @@ definitions). Java code validates that data and builds the HTTP requests itself.
 | # | Component | Responsibility | Status |
 |---|-----------|----------------|--------|
 | 1 | React dashboard (`assistant-ui`) | Upload spec, generate, review, run, view results | Planned, Week 13 |
-| 2 | Assistant backend | Projects, workflow coordination, REST API | Skeleton, Week 1 |
-| 3 | API Analyzer | Parse OpenAPI into endpoint models (Swagger Parser) | Planned, Week 5 |
+| 2 | Assistant backend | Projects, workflow coordination, REST API | Projects + analyzer, Week 5 |
+| 3 | API Analyzer | Parse OpenAPI into endpoint models (Swagger Parser) | Implemented, Week 5 |
 | 4 | AI Service | Prompt building, provider call, response parsing | Planned, Weeks 6–7 |
 | 5 | Validation Engine | Schema check, endpoint/method allowlist, sanity checks | Planned, Week 8 |
 | 6 | Execution Engine | Build REST Assured calls, run, record results | Planned, Week 9 |
 | 7 | Evaluation Engine | JaCoCo, PIT, defect detection, timings | Planned, Weeks 10–12 |
-| 8 | PostgreSQL | Projects, endpoints, generations, tests, executions, reports | Running, Week 1 |
+| 8 | PostgreSQL | Projects, endpoints, generations, tests, executions, reports | Running; `projects`/`api_endpoints` added Week 5 |
 | 9 | Sample API | 10–15 endpoints used as the system under test | 15 documented endpoints, Weeks 2–4 |
 
 ## 4. Target data flow
@@ -171,6 +172,46 @@ the local `sample_api` database, cleaning its tables around each test.
 - Timing caveat: recorded authoring time is agent wall-clock, not human effort, and earlier
   Weeks 2–3 authoring durations were not instrumented.
 
+### 5.3 Assistant API Analyzer (Week 5)
+
+`assistant-backend` now has three cooperating pieces:
+
+```
+project package                       analyzer package                 endpoint package
+Project / ProjectRepository           EndpointInfo                    ApiEndpoint
+ProjectService  ───────────────────►  EndpointParameter               ApiEndpointRepository
+ProjectController                     OpenApiAnalyzer
+```
+
+Upload flow:
+
+1. `POST /api/projects` creates a project row.
+2. `POST /api/projects/{id}/specification` receives the raw OpenAPI JSON.
+3. `OpenApiAnalyzer` parses it with Swagger Parser 2.1.49 (`ParseOptions` default, custom
+   `$ref` resolution) and returns one `EndpointInfo` per operation.
+4. `ProjectService` deletes the project's previous endpoint rows and inserts the new ones in one
+   transaction, so re-uploading a spec replaces rather than duplicates.
+5. `GET /api/projects/{id}/endpoints` reads the rows and reconstructs `EndpointInfo` objects.
+
+`EndpointInfo` contains `method`, `path`, `parameters` (name, location, required, schema type),
+`requestSchema` (JSON node), `requiredFields`, and `responseStatuses`. OpenAPI 3.1 schemas are
+serialized with `Json31`; 3.0 schemas use `Json`.
+
+Persistence:
+
+- `projects`: `id`, `name`, `description`, `created_at`.
+- `api_endpoints`: `id`, `project_id`, `method`, `path`, `parameters_json`,
+  `request_schema_json`, `required_fields_json`, `response_statuses_json`.
+- Unique constraint on (`project_id`, `method`, `path`).
+- JSON payloads are stored as PostgreSQL `TEXT`; the service serialises/deserialises with Jackson.
+
+API surface: create project, upload specification, list endpoints. Invalid specifications return
+400; an unknown project returns 404. There is no project-list endpoint yet.
+
+Tests: 7 analyzer unit tests (4 parse `docs/openapi.json`; the others cover malformed/empty input
+and a minimal OpenAPI 3.0 spec) plus 4 project API integration tests covering create → upload →
+list, replacement on re-upload, 404, and 400.
+
 ## 6. Runtime topology (development)
 
 | Service | Port | Database | Notes |
@@ -184,19 +225,19 @@ Both applications read connection details from environment variables, with local
 defaults. The API key for Gemini will be read from `GEMINI_API_KEY` in Week 6; it is never
 committed.
 
-## 7. Data model (planned)
+## 7. Data model (partially implemented)
 
 The schema follows the project documentation:
 
-| Table | Main information |
-|-------|------------------|
-| `users` | Application users |
-| `projects` | Testing projects |
-| `api_endpoints` | Extracted method, path, parameters, schemas, responses |
-| `test_generations` | Provider, model name, prompt version, raw response, duration, status |
-| `test_cases` | Definition JSON, category, origin (`MANUAL` / `CLOUD_AI` / `LOCAL_AI`), validation and review status |
-| `test_executions` | Expected vs actual status, result, duration, run id |
-| `evaluation_reports` | Line/branch coverage, mutation score, defects detected, validity rate, times |
+| Table | Main information | Status |
+|-------|------------------|--------|
+| `users` | Application users | Planned |
+| `projects` | Testing projects | Implemented Week 5 |
+| `api_endpoints` | Extracted method, path, parameters, schemas, responses | Implemented Week 5 |
+| `test_generations` | Provider, model name, prompt version, raw response, duration, status | Planned |
+| `test_cases` | Definition JSON, category, origin (`MANUAL` / `CLOUD_AI` / `LOCAL_AI`), validation and review status | Planned |
+| `test_executions` | Expected vs actual status, result, duration, run id | Planned |
+| `evaluation_reports` | Line/branch coverage, mutation score, defects detected, validity rate, times | Planned |
 
 Relations: `users → projects → api_endpoints → test_cases → test_executions → evaluation_reports`.
 
@@ -205,7 +246,8 @@ The sample API keeps its own tables in the separate `sample_api` database: `user
 schema above. Orders store `userId` and `productId` values to keep the sample API simple; no
 foreign keys are declared for those two columns.
 
-JPA entities start in Week 5. Until then `ddl-auto: update` produces no tables.
+`projects` and `api_endpoints` JPA entities are implemented. The remaining tables will be added
+in later weeks; `ddl-auto: update` manages the development schema.
 
 ## 8. AI provider abstraction (planned)
 
@@ -301,11 +343,26 @@ three times because output varies. Report failures honestly.
 | Record coverage and timing caveats in `docs/baseline.md` | The baseline must be reproducible and honest about agent-authored timing. |
 | No mutation testing yet | PIT is scheduled for Week 11; keep the Week 4 baseline focused on coverage. |
 
-## 15. Deliberately not implemented yet
+## 15. Week 5 decisions
 
-- Assistant-side controllers, entities, repositories, services, and any AI call.
-- Swagger Parser in the assistant (Week 5), Gemini provider (Week 6).
-- PIT, assistant execution/evaluation flow, database-backed test definitions (Weeks 8–12).
+| Decision | Rationale |
+|----------|-----------|
+| Swagger Parser 2.1.49 | Handles both OpenAPI 3.0 and 3.1, including the committed 3.1 sample spec. |
+| `EndpointInfo` with a `JsonNode` request schema | Keeps the schema structured for the API response and later AI prompts instead of a quoted string. |
+| Store list/schema fields as JSON `TEXT` columns | Avoids extra join tables for parameters, required fields, and statuses at this stage. |
+| Unique (`project_id`, `method`, `path`) constraint | Guarantees no duplicate operations per project. |
+| Upload replaces existing endpoints in one transaction | Re-uploading a changed spec is idempotent and cannot leave stale operations. |
+| Raw OpenAPI JSON body instead of multipart | The spec is already JSON and is easy to send from curl, tests, and the future UI. |
+| 3.1 schemas serialized with `Json31` | Preserves JSON Schema 2020-12 type information that plain `Json` dropped. |
+| 7 analyzer tests + 4 project API tests | Unit coverage of parsing (3.0 and 3.1) and end-to-end coverage of database persistence and REST responses. |
+| No project-list endpoint yet | Week 5 asks only for create, upload, and list endpoints; the UI will need a list later. |
+
+## 16. Deliberately not implemented yet
+
+- AI provider and prompt/generation flow (Weeks 6–7).
+- Validation engine, test-case review, and test storage (Week 8).
+- Execution and evaluation engines, PIT, and database-backed generated tests (Weeks 9–12).
 - React dashboard (Week 13) and local Ollama provider (bonus, only if schedule allows).
+- Project-list endpoint (will be added when the UI needs it).
 - Token validation on protected endpoints: authentication is a standalone workflow for now.
 - Stock reservation/decrement and payment processing: deliberately simplified.
