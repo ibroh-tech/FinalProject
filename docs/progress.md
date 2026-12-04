@@ -544,3 +544,112 @@ API behaviour:
 Create the `AiProvider` interface, `MockAiProvider`, and `GeminiAiProvider` using Spring `RestClient`;
 read `GEMINI_API_KEY` from the environment; configure model/base URL/timeout/retries; add retry
 with backoff and persist every request/raw response in `test_generations`; keep tests on the mock.
+
+## Week 6 — Gemini connection
+
+**Goal:** a reliable provider abstraction.
+
+**Dates:** 2026-12-04
+
+**Branch:** `develop` (not merged into `main`; `main` remains at Week 2).
+
+### Tasks from the brief
+
+- [x] Create `AiProvider`, `MockAiProvider`, and `GeminiAiProvider` (Spring `RestClient`; key from `GEMINI_API_KEY`).
+- [x] Put model name, base URL, timeout, and max retries in `application.yml`.
+- [x] Retry rate-limit responses with exponential backoff and enforce a short delay between calls.
+- [x] Save every request and raw response in `test_generations`.
+- [x] Key is not in the repository.
+- [x] Unit tests avoid the real Gemini API; rate-limit handling is tested with a local HTTP stub.
+- [ ] A manual call returns text from Gemini — **not run: no `GEMINI_API_KEY` on this machine**.
+
+### What was built
+
+| Area | Result |
+|------|--------|
+| Contract | `AiProvider.generateTests(String prompt)` |
+| Providers | `GeminiAiProvider` (default, `!mock-ai`), `MockAiProvider` (`mock-ai`) |
+| HTTP | `RestClient` + `SimpleClientHttpRequestFactory`, 30s connect/read timeout |
+| Gemini request | `POST /v1beta/models/{model}:generateContent`, `x-goog-api-key` header, JSON prompt |
+| Retry | HTTP 429 only, exponential backoff, configurable cap; request pacing between calls |
+| Persistence | `test_generations` entity/repository; every attempt saved with raw response and status |
+| Config | `assistant.ai.gemini.*` bound to `GeminiProperties`; key from `${GEMINI_API_KEY:}` |
+| Safety | Key not in URL/logs; `GeminiProperties.toString()` redacts it |
+| Manual check | `GeminiManualCall` (manual, env-gated, excluded by class name) |
+
+Configuration defaults:
+
+```
+base-url: https://generativelanguage.googleapis.com
+model: gemini-2.5-flash
+timeout: 30s
+max-retries: 3
+retry-initial-delay: 1s
+retry-max-delay: 8s
+request-delay: 1s
+```
+
+Generation statuses:
+
+- `SUCCESS` — 200 response with extracted text.
+- `RATE_LIMITED` — 429 response; every intermediate attempt is stored.
+- `ERROR` — non-429 HTTP error, network error, invalid/empty response, or missing text.
+
+### Verification record
+
+| Check | Command | Result |
+|-------|---------|--------|
+| Build + default tests | `mvn -B -ntp clean package` in `assistant-backend/` | BUILD SUCCESS; 18 tests, 0 failures |
+| Gemini provider tests | `GeminiAiProviderTest` | 5 passed |
+| Mock provider test | `MockAiProviderTest` | 1 passed |
+| Generation persistence | `TestGenerationRepositoryTest` | 1 passed |
+| Week 5 regression | analyzer + project API | 11 passed |
+| Successful call | local HTTP stub | text returned; one `SUCCESS` record |
+| 429 then success | local HTTP stub | 2 requests; `RATE_LIMITED` then `SUCCESS` |
+| 429 exhaustion | local HTTP stub | `AiProviderException`; 2 `RATE_LIMITED` records; no app crash |
+| Missing key | unit test | clear `AiProviderException`; no HTTP call |
+| Malformed response | local HTTP stub | `ERROR` record |
+| Key safety | repository grep | no API key; only `${GEMINI_API_KEY:}` placeholder |
+| Database | `psql -d assistant_db` | `test_generations` table with status check constraint |
+| Manual live call | `mvn -Dtest=GeminiManualCall test` | **skipped (GEMINI_API_KEY unset)** |
+
+### Decisions made
+
+1. `AiProvider` is the only AI entry point; Gemini-specific code stays in `GeminiAiProvider`.
+2. `MockAiProvider` is activated with the `mock-ai` profile so tests can avoid the network.
+3. `RestClient` with explicit timeouts; no new HTTP library.
+4. API key goes in the `x-goog-api-key` header, never the URL; properties redact it in `toString`.
+5. Retry only HTTP 429 with exponential backoff; other errors fail fast and are recorded.
+6. Every HTTP attempt is persisted separately, including intermediate 429s.
+7. Request pacing uses a configurable minimum delay between request starts.
+8. The live check is a manual class outside the `*Test` pattern, env-gated; normal tests use a local stub.
+9. `test_generations` records provider, model, prompt, request body, raw response, duration, status, and timestamp.
+
+### Known problems / risks
+
+- The live Gemini call is unverified because no API key is configured on this machine. The exact model name also needs confirming against the key's available models.
+- `test_generations` does not yet store `project_id`, endpoint ID, or prompt version; Week 7 adds them.
+- There is no AI Service or REST endpoint that calls the provider yet; only the provider bean and manual/unit tests.
+- Request pacing and backoff use blocking `Thread.sleep`; acceptable for a single workflow, but not ideal under concurrent load.
+- Only 429 is retried; network errors and 5xx responses are not retried.
+- `Retry-After` headers are ignored; backoff is purely exponential.
+- No prompt size limit, token accounting, or cost tracking yet.
+- The Gemini response parser assumes the documented `candidates[0].content.parts[*].text` shape.
+- The API key lives in process memory; a secret manager is out of scope.
+- Default model `gemini-2.5-flash` may need `GEMINI_MODEL` overrides as Google changes availability.
+- Tests use a local HTTP stub for provider-specific behaviour; MockAiProvider is not yet exercised through an AI Service because that service arrives in Week 7.
+- The manual class is skipped when `GEMINI_API_KEY` is unset; it must be run deliberately.
+
+### Week 6 summary (5 lines)
+
+1. Added `AiProvider`, `MockAiProvider`, and a `RestClient`-based `GeminiAiProvider`.
+2. Added configurable model/base URL/timeout/retry/pacing and header-based key handling.
+3. Added exponential backoff for HTTP 429 and persisted every attempt in `test_generations`.
+4. Verified success, retry, exhaustion, malformed-response, missing-key, and DB persistence with 18 passing tests.
+5. Work is on `develop`; the live Gemini call is pending a `GEMINI_API_KEY`, and Week 7 will add prompts/structured output and AI Service wiring.
+
+### Next week (Week 7)
+
+Store prompt templates under `resources/prompts/v1`, define the test-definition JSON schema, use
+Gemini structured output, and build the AI Service that turns one `EndpointInfo` into a prompt,
+calls the provider, parses the JSON array, and saves generated definitions.

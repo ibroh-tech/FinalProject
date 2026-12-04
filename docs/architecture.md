@@ -1,11 +1,12 @@
 # Architecture
 
-Status: **Week 5 baseline**. This document describes the target architecture and clearly marks
+Status: **Week 6 baseline**. This document describes the target architecture and clearly marks
 what exists today. The monorepo, PostgreSQL environment, and both Spring Boot applications exist.
 `sample-api` has 15 documented endpoints, 30 manual tests, and a JaCoCo baseline. The assistant
-backend now creates projects, parses uploaded OpenAPI specifications with Swagger Parser, stores
-`api_endpoints`, and lists them. AI integration is still pending. Weeks 3–5 are on the `develop`
-branch; `main` contains Weeks 1–2.
+backend creates projects, parses OpenAPI specifications, stores endpoints, and now has an
+`AiProvider` abstraction with a Gemini client (retries, pacing, `test_generations` persistence).
+Prompt/structured-output wiring is still pending, and the live Gemini call needs an API key.
+Weeks 3–6 are on the `develop` branch; `main` contains Weeks 1–2.
 
 ## 1. Purpose
 
@@ -44,7 +45,7 @@ definitions). Java code validates that data and builds the HTTP requests itself.
 | 1 | React dashboard (`assistant-ui`) | Upload spec, generate, review, run, view results | Planned, Week 13 |
 | 2 | Assistant backend | Projects, workflow coordination, REST API | Projects + analyzer, Week 5 |
 | 3 | API Analyzer | Parse OpenAPI into endpoint models (Swagger Parser) | Implemented, Week 5 |
-| 4 | AI Service | Prompt building, provider call, response parsing | Planned, Weeks 6–7 |
+| 4 | AI Service | Prompt building, provider call, response parsing | Provider + Gemini client, Week 6; prompt wiring Week 7 |
 | 5 | Validation Engine | Schema check, endpoint/method allowlist, sanity checks | Planned, Week 8 |
 | 6 | Execution Engine | Build REST Assured calls, run, record results | Planned, Week 9 |
 | 7 | Evaluation Engine | JaCoCo, PIT, defect detection, timings | Planned, Weeks 10–12 |
@@ -234,7 +235,7 @@ The schema follows the project documentation:
 | `users` | Application users | Planned |
 | `projects` | Testing projects | Implemented Week 5 |
 | `api_endpoints` | Extracted method, path, parameters, schemas, responses | Implemented Week 5 |
-| `test_generations` | Provider, model name, prompt version, raw response, duration, status | Planned |
+| `test_generations` | Provider, model name, prompt version, raw response, duration, status | Implemented Week 6 (prompt version pending) |
 | `test_cases` | Definition JSON, category, origin (`MANUAL` / `CLOUD_AI` / `LOCAL_AI`), validation and review status | Planned |
 | `test_executions` | Expected vs actual status, result, duration, run id | Planned |
 | `evaluation_reports` | Line/branch coverage, mutation score, defects detected, validity rate, times | Planned |
@@ -249,7 +250,7 @@ foreign keys are declared for those two columns.
 `projects` and `api_endpoints` JPA entities are implemented. The remaining tables will be added
 in later weeks; `ddl-auto: update` manages the development schema.
 
-## 8. AI provider abstraction (planned)
+## 8. AI provider abstraction (implemented Week 6)
 
 ```java
 public interface AiProvider {
@@ -257,13 +258,39 @@ public interface AiProvider {
 }
 ```
 
-- `GeminiAiProvider` — the primary provider; all Gemini-specific code stays here.
+- `GeminiAiProvider` — the default provider (`@Profile("!mock-ai")`); all Gemini-specific code
+  stays here.
+- `MockAiProvider` — fixed JSON test definitions (`@Profile("mock-ai")`); used where a provider
+  is needed without the network.
 - `OllamaAiProvider` — optional local provider, later.
-- `MockAiProvider` — fixed JSON for unit tests; tests never call the real API.
 
-Model name, base URL, timeout, and retry limits will live in `application.yml`, not in code.
-Every generation is recorded with provider, exact model name, prompt version, raw response,
-and duration so results are reproducible.
+Gemini call:
+
+```
+POST {base-url}/v1beta/models/{model}:generateContent
+Header: x-goog-api-key: <GEMINI_API_KEY>
+Body:   {"contents":[{"parts":[{"text":"<prompt>"}]}]}
+```
+
+Behaviour:
+
+- Model, base URL, timeout, max retries, retry delays, and inter-request delay come from
+  `assistant.ai.gemini.*` in `application.yml`; the key is `${GEMINI_API_KEY:}`.
+- `RestClient` with connect/read timeouts; no API key in URLs or logs; `GeminiProperties.toString`
+  redacts the key.
+- HTTP 429 is retried with exponential backoff, capped by `retry-max-delay`. Every attempt is
+  saved in `test_generations` with status `RATE_LIMITED`.
+- Other HTTP errors, network errors, empty/invalid responses, and missing text are saved with
+  status `ERROR` and surface as `AiProviderException`.
+- Successful attempts are saved with status `SUCCESS`; the response text is returned.
+- A minimum `request-delay` is enforced between request starts across calls.
+- A live manual test (`GeminiManualCall`, not matching Surefire's `*Test` pattern) is tagged
+  `manual`, excluded from the normal suite, and gated on `GEMINI_API_KEY`. Run it explicitly
+  with `mvn -Dtest=GeminiManualCall test`. The default suite never calls Google.
+
+Recording table `test_generations`: provider, model name, prompt, request body, raw response,
+duration, status (`SUCCESS` / `RATE_LIMITED` / `ERROR`), created timestamp. Prompt version and
+project/endpoint association will be added with the Week 7 AI Service.
 
 ## 9. Trust boundaries and safety rules
 
@@ -273,7 +300,8 @@ and duration so results are reproducible.
 | Hallucinated endpoints | Analyzer allowlist of method + path from the uploaded spec |
 | Undocumented status codes | `expectedStatus` must be documented for that operation |
 | Huge or malformed payloads | JSON schema validation, size limits, request timeout |
-| Secret leakage | API key from environment variable only; `.env` ignored |
+| Secrets exposure | API key from environment variable only; header-based; `.env` ignored |
+| Rate limits / transient failures | HTTP 429 retried with exponential backoff; every attempt recorded |
 | Silent data loss | Invalid/duplicate definitions persisted with status and reason |
 | Unrepeatable runs | Database reset before execution; raw generations stored; 3+ runs |
 | Password leakage | Passwords stored only as BCrypt hashes and never returned by any endpoint |
@@ -357,12 +385,27 @@ three times because output varies. Report failures honestly.
 | 7 analyzer tests + 4 project API tests | Unit coverage of parsing (3.0 and 3.1) and end-to-end coverage of database persistence and REST responses. |
 | No project-list endpoint yet | Week 5 asks only for create, upload, and list endpoints; the UI will need a list later. |
 
-## 16. Deliberately not implemented yet
+## 16. Week 6 decisions
 
-- AI provider and prompt/generation flow (Weeks 6–7).
+| Decision | Rationale |
+|----------|-----------|
+| `AiProvider` as the only AI entry point | Keeps Gemini-specific code isolated and allows a mock/local provider later. |
+| `GeminiAiProvider` default, `MockAiProvider` under `mock-ai` | The normal suite can use a stub profile without changing production wiring. |
+| Spring `RestClient` with explicit timeouts | Standard Spring HTTP client; no extra HTTP library; timeouts are configuration. |
+| API key sent in `x-goog-api-key` header | Avoids putting the secret in URLs/logs; key is redacted from `toString`. |
+| Retry only HTTP 429 with exponential backoff | Matches the free-tier rate-limit failure mode without hiding real request errors. |
+| Persist every attempt in `test_generations` | Captures raw request/response and status for reproducibility and evaluation, including failures. |
+| Enforce a configurable inter-request delay | Reduces rate-limit bursts and makes request pacing explicit. |
+| Manual live test tagged `manual` and env-gated | Keeps the normal suite offline while providing a real-call check when a key is available. |
+
+## 17. Deliberately not implemented yet
+
+- Prompt templates, structured JSON output, and the AI Service that turns endpoints into prompts (Week 7).
+- Prompt version and project/endpoint association in `test_generations` (Week 7).
 - Validation engine, test-case review, and test storage (Week 8).
 - Execution and evaluation engines, PIT, and database-backed generated tests (Weeks 9–12).
 - React dashboard (Week 13) and local Ollama provider (bonus, only if schedule allows).
 - Project-list endpoint (will be added when the UI needs it).
+- Live Gemini call verification in this environment (no `GEMINI_API_KEY` set).
 - Token validation on protected endpoints: authentication is a standalone workflow for now.
 - Stock reservation/decrement and payment processing: deliberately simplified.

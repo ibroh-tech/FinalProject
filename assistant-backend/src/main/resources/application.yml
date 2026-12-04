@@ -12,3 +12,15 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: update
+
+assistant:
+  ai:
+    gemini:
+      base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com}
+      model: ${GEMINI_MODEL:gemini-2.5-flash}
+      api-key: ${GEMINI_API_KEY:}
+      timeout: ${GEMINI_TIMEOUT:30s}
+      max-retries: ${GEMINI_MAX_RETRIES:3}
+      retry-initial-delay: ${GEMINI_RETRY_INITIAL_DELAY:1s}
+      retry-max-delay: ${GEMINI_RETRY_MAX_DELAY:8s}
+      request-delay: ${GEMINI_REQUEST_DELAY:1s}
