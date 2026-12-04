@@ -561,7 +561,7 @@ with backoff and persist every request/raw response in `test_generations`; keep 
 - [x] Save every request and raw response in `test_generations`.
 - [x] Key is not in the repository.
 - [x] Unit tests avoid the real Gemini API; rate-limit handling is tested with a local HTTP stub.
-- [ ] A manual call returns text from Gemini — **not run: no `GEMINI_API_KEY` on this machine**.
+- [x] A manual call returns text from Gemini — verified with `gemini-3.5-flash-lite`; response was `GEMINI_OK`.
 
 ### What was built
 
@@ -581,7 +581,7 @@ Configuration defaults:
 
 ```
 base-url: https://generativelanguage.googleapis.com
-model: gemini-2.5-flash
+model: gemini-3.5-flash-lite
 timeout: 30s
 max-retries: 3
 retry-initial-delay: 1s
@@ -611,7 +611,9 @@ Generation statuses:
 | Malformed response | local HTTP stub | `ERROR` record |
 | Key safety | repository grep | no API key; only `${GEMINI_API_KEY:}` placeholder |
 | Database | `psql -d assistant_db` | `test_generations` table with status check constraint |
-| Manual live call | `mvn -Dtest=GeminiManualCall test` | **skipped (GEMINI_API_KEY unset)** |
+| Manual live call | `mvn -Dtest=GeminiManualCall test` with `GEMINI_API_KEY` and Java truststore | **PASS** — returned `GEMINI_OK`; `SUCCESS` row stored with model `gemini-3.5-flash-lite` |
+| Model availability | curl/API check | `gemini-2.5-flash` returned 404 for this key; `gemini-3.5-flash-lite` returned 200 |
+| Java TLS | manual run | Java required a truststore containing the corporate root CA; curl worked without it |
 
 ### Decisions made
 
@@ -627,7 +629,12 @@ Generation statuses:
 
 ### Known problems / risks
 
-- The live Gemini call is unverified because no API key is configured on this machine. The exact model name also needs confirming against the key's available models.
+- The default model was updated from `gemini-2.5-flash` to `gemini-3.5-flash-lite` because the
+  former returned 404 ("no longer available to new users") with the project key.
+- Java did not trust the corporate TLS root CA used for outbound HTTPS; the live test was run with
+  a truststore containing the JDK cacerts plus `gpu-uz-root-ca.pem` (persistent copy at
+  `C:\Users\DELL\.dsh\ca\java-cacerts-with-corp`). Normal Maven runs and the app need the same
+  `JAVA_TOOL_OPTIONS` truststore setting on this machine.
 - `test_generations` does not yet store `project_id`, endpoint ID, or prompt version; Week 7 adds them.
 - There is no AI Service or REST endpoint that calls the provider yet; only the provider bean and manual/unit tests.
 - Request pacing and backoff use blocking `Thread.sleep`; acceptable for a single workflow, but not ideal under concurrent load.
@@ -636,7 +643,8 @@ Generation statuses:
 - No prompt size limit, token accounting, or cost tracking yet.
 - The Gemini response parser assumes the documented `candidates[0].content.parts[*].text` shape.
 - The API key lives in process memory; a secret manager is out of scope.
-- Default model `gemini-2.5-flash` may need `GEMINI_MODEL` overrides as Google changes availability.
+- Default model `gemini-3.5-flash-lite` was verified with the project key; other models may need
+  `GEMINI_MODEL` overrides as Google changes availability.
 - Tests use a local HTTP stub for provider-specific behaviour; MockAiProvider is not yet exercised through an AI Service because that service arrives in Week 7.
 - The manual class is skipped when `GEMINI_API_KEY` is unset; it must be run deliberately.
 
@@ -646,7 +654,7 @@ Generation statuses:
 2. Added configurable model/base URL/timeout/retry/pacing and header-based key handling.
 3. Added exponential backoff for HTTP 429 and persisted every attempt in `test_generations`.
 4. Verified success, retry, exhaustion, malformed-response, missing-key, and DB persistence with 18 passing tests.
-5. Work is on `develop`; the live Gemini call is pending a `GEMINI_API_KEY`, and Week 7 will add prompts/structured output and AI Service wiring.
+5. Work is on `develop`; live Gemini returned `GEMINI_OK` with `gemini-3.5-flash-lite`, and Week 7 will add prompts/structured output and AI Service wiring.
 
 ### Next week (Week 7)
 

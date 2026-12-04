@@ -4,12 +4,12 @@ Dissertation project by Ibrohim. The assistant reads an OpenAPI specification, a
 (Google Gemini) for structured JSON test definitions, validates them, executes them with
 REST Assured against a sample Spring Boot API, and evaluates the result with JaCoCo and PIT.
 
-**Current status: Week 6 implemented on the `develop` branch** — the assistant backend now has
-an `AiProvider` abstraction, a Gemini client with rate-limit retries and request pacing, a mock
-provider for tests, and `test_generations` persistence. The live Gemini smoke test is pending a
-`GEMINI_API_KEY`; all other AI tests use a local stub/mock and never call Google. The sample API
-still has 15 documented endpoints, 30 manual tests, and a 94.24% line / 78.72% branch baseline.
-`main` contains Weeks 1–2; Weeks 3–6 are on `develop`.
+**Current status: Week 6 implemented and verified on the `develop` branch** — the assistant
+backend has an `AiProvider` abstraction, a Gemini client with rate-limit retries and request
+pacing, a mock provider, and `test_generations` persistence. A live call returned `GEMINI_OK`
+using `gemini-3.5-flash-lite`; all 18 automated tests are offline and never call Google. The
+sample API still has 15 documented endpoints, 30 manual tests, and a 94.24% line / 78.72% branch
+baseline. `main` contains Weeks 1–2; Weeks 3–6 are on `develop`.
 
 ## Repository layout
 
@@ -314,7 +314,7 @@ cd assistant-backend
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `GEMINI_API_KEY` | *(empty)* | Gemini API key. Required only for real calls; never commit it. |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Exact model name recorded with every generation. |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Exact model name recorded with every generation. |
 | `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com` | API base URL. |
 | `GEMINI_TIMEOUT` | `30s` | Connect/read timeout. |
 | `GEMINI_MAX_RETRIES` | `3` | Retries after the initial 429 response. |
@@ -322,13 +322,18 @@ cd assistant-backend
 | `GEMINI_RETRY_MAX_DELAY` | `8s` | Backoff cap. |
 | `GEMINI_REQUEST_DELAY` | `1s` | Minimum spacing between request starts. |
 
-The live smoke test is excluded from the normal suite by its class name and requires a key:
+The live smoke test is excluded from the normal suite by its class name and requires a key. A
+live run returned `GEMINI_OK` with `gemini-3.5-flash-lite`:
 
 ```powershell
 cd assistant-backend
 $env:GEMINI_API_KEY = "<your-key>"
 .\mvnw.cmd -Dtest=GeminiManualCall test
 ```
+
+If Java reports `PKIX path building failed` while curl succeeds, Java does not trust your
+organization's TLS root CA. Add the CA to a Java truststore (JDK `cacerts` plus the root CA) and
+point `JAVA_TOOL_OPTIONS` at it; this is environment configuration and is not committed.
 
 Without a key, the app and all 18 automated tests still run; only the manual Gemini call is
 skipped. No prompt templates, JSON-schema structured output, or AI Service wiring exist yet
@@ -448,7 +453,7 @@ Gemini settings are listed in the AI provider section above. The API key is read
 | Save every request and raw response in `test_generations` | Done — every attempt persisted with status and duration |
 | Rate-limit failure does not crash the app | Done — `AiProviderException`; tested |
 | Automated tests avoid the real Gemini API | Done — `MockAiProvider` and a local HTTP stub |
-| Manual Gemini call returns text | **Pending — `GEMINI_API_KEY` is not set on this machine** |
+| Manual Gemini call returns text | Done — live call returned `GEMINI_OK` with `gemini-3.5-flash-lite` |
 | `mvn clean package` in assistant-backend | BUILD SUCCESS with 18 automated tests |
 | Branch policy | Week 6 is on `develop`; `main` is unchanged |
 

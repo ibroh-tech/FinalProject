@@ -17,7 +17,7 @@ assistant:
   ai:
     gemini:
       base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com}
-      model: ${GEMINI_MODEL:gemini-2.5-flash}
+      model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
       api-key: ${GEMINI_API_KEY:}
       timeout: ${GEMINI_TIMEOUT:30s}
       max-retries: ${GEMINI_MAX_RETRIES:3}

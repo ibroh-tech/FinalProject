@@ -5,8 +5,9 @@ what exists today. The monorepo, PostgreSQL environment, and both Spring Boot ap
 `sample-api` has 15 documented endpoints, 30 manual tests, and a JaCoCo baseline. The assistant
 backend creates projects, parses OpenAPI specifications, stores endpoints, and now has an
 `AiProvider` abstraction with a Gemini client (retries, pacing, `test_generations` persistence).
-Prompt/structured-output wiring is still pending, and the live Gemini call needs an API key.
-Weeks 3–6 are on the `develop` branch; `main` contains Weeks 1–2.
+Prompt/structured-output wiring is still pending. The live Gemini call was verified with
+`gemini-3.5-flash-lite` (response `GEMINI_OK`). Weeks 3–6 are on the `develop` branch; `main`
+contains Weeks 1–2.
 
 ## 1. Purpose
 
@@ -223,8 +224,7 @@ list, replacement on re-upload, 404, and 400.
 | assistant-ui | 5173 | — | Vite dev server, Week 13 |
 
 Both applications read connection details from environment variables, with local development
-defaults. The API key for Gemini will be read from `GEMINI_API_KEY` in Week 6; it is never
-committed.
+defaults. The Gemini API key is read from `GEMINI_API_KEY`; it is never committed.
 
 ## 7. Data model (partially implemented)
 
@@ -274,6 +274,8 @@ Body:   {"contents":[{"parts":[{"text":"<prompt>"}]}]}
 
 Behaviour:
 
+- Default model: `gemini-3.5-flash-lite`; the older `gemini-2.5-flash` returned 404 for the
+  project key, so the default was updated after a live check.
 - Model, base URL, timeout, max retries, retry delays, and inter-request delay come from
   `assistant.ai.gemini.*` in `application.yml`; the key is `${GEMINI_API_KEY:}`.
 - `RestClient` with connect/read timeouts; no API key in URLs or logs; `GeminiProperties.toString`
@@ -285,8 +287,11 @@ Behaviour:
 - Successful attempts are saved with status `SUCCESS`; the response text is returned.
 - A minimum `request-delay` is enforced between request starts across calls.
 - A live manual test (`GeminiManualCall`, not matching Surefire's `*Test` pattern) is tagged
-  `manual`, excluded from the normal suite, and gated on `GEMINI_API_KEY`. Run it explicitly
-  with `mvn -Dtest=GeminiManualCall test`. The default suite never calls Google.
+  `manual`, excluded from the normal suite, and gated on `GEMINI_API_KEY`. It was run
+  successfully with `gemini-3.5-flash-lite` and returned `GEMINI_OK`. The default suite never
+  calls Google.
+- On this machine, Java also needed a truststore containing the corporate root CA; curl worked
+  without it. The truststore is environment configuration, not project code.
 
 Recording table `test_generations`: provider, model name, prompt, request body, raw response,
 duration, status (`SUCCESS` / `RATE_LIMITED` / `ERROR`), created timestamp. Prompt version and
@@ -396,7 +401,7 @@ three times because output varies. Report failures honestly.
 | Retry only HTTP 429 with exponential backoff | Matches the free-tier rate-limit failure mode without hiding real request errors. |
 | Persist every attempt in `test_generations` | Captures raw request/response and status for reproducibility and evaluation, including failures. |
 | Enforce a configurable inter-request delay | Reduces rate-limit bursts and makes request pacing explicit. |
-| Manual live test tagged `manual` and env-gated | Keeps the normal suite offline while providing a real-call check when a key is available. |
+| Manual live test tagged `manual` and env-gated | Keeps the normal suite offline while providing a real-call check when a key is available; verified with `gemini-3.5-flash-lite`. |
 
 ## 17. Deliberately not implemented yet
 
@@ -406,6 +411,6 @@ three times because output varies. Report failures honestly.
 - Execution and evaluation engines, PIT, and database-backed generated tests (Weeks 9–12).
 - React dashboard (Week 13) and local Ollama provider (bonus, only if schedule allows).
 - Project-list endpoint (will be added when the UI needs it).
-- Live Gemini call verification in this environment (no `GEMINI_API_KEY` set).
+- Corporate TLS truststore setup: environment-specific and not part of the application code.
 - Token validation on protected endpoints: authentication is a standalone workflow for now.
 - Stock reservation/decrement and payment processing: deliberately simplified.
