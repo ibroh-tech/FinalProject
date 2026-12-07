@@ -1,0 +1,47 @@
+{
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "testName": {
+        "type": "string",
+        "description": "Short unique test name"
+      },
+      "description": {
+        "type": "string",
+        "description": "What the test verifies"
+      },
+      "method": {
+        "type": "string",
+        "enum": ["GET", "POST", "PUT", "DELETE", "PATCH"]
+      },
+      "endpoint": {
+        "type": "string",
+        "description": "The exact endpoint path supplied in the prompt"
+      },
+      "requestBody": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "JSON request body; use an empty object when there is no body"
+      },
+      "expectedStatus": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 599
+      },
+      "category": {
+        "type": "string",
+        "enum": ["POSITIVE", "NEGATIVE", "BOUNDARY"]
+      }
+    },
+    "required": [
+      "testName",
+      "description",
+      "method",
+      "endpoint",
+      "requestBody",
+      "expectedStatus",
+      "category"
+    ]
+  }
+}

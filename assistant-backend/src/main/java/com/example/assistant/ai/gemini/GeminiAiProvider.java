@@ -1,11 +1,14 @@
 package com.example.assistant.ai.gemini;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.time.Duration;
 import java.time.Instant;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -29,12 +32,15 @@ public class GeminiAiProvider implements AiProvider {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiAiProvider.class);
     private static final String PROVIDER = "GEMINI";
+    private static final String DEFAULT_PROMPT_VERSION = "v1";
     private static final String MODEL_PATH = "/v1beta/models/{model}:generateContent";
+    private static final String RESPONSE_SCHEMA_PATH = "prompts/v1/test-definitions-schema.json";
 
     private final GeminiProperties properties;
     private final ObjectMapper objectMapper;
     private final TestGenerationRepository generationRepository;
     private final RestClient restClient;
+    private final JsonNode responseSchema;
     private final Object paceLock = new Object();
 
     private Instant lastRequestAt = Instant.EPOCH;
@@ -45,6 +51,7 @@ public class GeminiAiProvider implements AiProvider {
         this.properties = properties;
         this.objectMapper = objectMapper;
         this.generationRepository = generationRepository;
+        this.responseSchema = loadResponseSchema();
 
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         int timeoutMs = Math.toIntExact(properties.timeout().toMillis());
@@ -59,6 +66,11 @@ public class GeminiAiProvider implements AiProvider {
 
     @Override
     public String generateTests(String prompt) {
+        return generateTests(prompt, DEFAULT_PROMPT_VERSION);
+    }
+
+    @Override
+    public String generateTests(String prompt, String promptVersion) {
         if (prompt == null || prompt.isBlank()) {
             throw new AiProviderException("Prompt must not be blank");
         }
@@ -87,16 +99,19 @@ public class GeminiAiProvider implements AiProvider {
                 try {
                     text = extractText(rawResponse);
                 } catch (AiProviderException exception) {
-                    recordGeneration(prompt, requestBody, rawResponse, attemptStart, GenerationStatus.ERROR);
+                    recordGeneration(prompt, promptVersion, requestBody, rawResponse, attemptStart,
+                            GenerationStatus.ERROR);
                     throw exception;
                 }
 
-                recordGeneration(prompt, requestBody, rawResponse, attemptStart, GenerationStatus.SUCCESS);
+                recordGeneration(prompt, promptVersion, requestBody, rawResponse, attemptStart,
+                        GenerationStatus.SUCCESS);
                 return text;
             } catch (RestClientResponseException exception) {
                 String rawResponse = exception.getResponseBodyAsString();
                 if (exception.getStatusCode().value() == 429) {
-                    recordGeneration(prompt, requestBody, rawResponse, attemptStart, GenerationStatus.RATE_LIMITED);
+                    recordGeneration(prompt, promptVersion, requestBody, rawResponse, attemptStart,
+                            GenerationStatus.RATE_LIMITED);
                     if (attempt < attempts - 1) {
                         log.warn("Gemini rate limit hit (attempt {}/{}); retrying", attempt + 1, attempts);
                         sleep(backoff(attempt));
@@ -106,11 +121,13 @@ public class GeminiAiProvider implements AiProvider {
                             "Gemini rate limit exceeded after " + attempts + " attempt(s)", exception);
                 }
 
-                recordGeneration(prompt, requestBody, rawResponse, attemptStart, GenerationStatus.ERROR);
+                recordGeneration(prompt, promptVersion, requestBody, rawResponse, attemptStart,
+                        GenerationStatus.ERROR);
                 throw new AiProviderException(
                         "Gemini request failed with status " + exception.getStatusCode().value(), exception);
             } catch (RestClientException exception) {
-                recordGeneration(prompt, requestBody, null, attemptStart, GenerationStatus.ERROR);
+                recordGeneration(prompt, promptVersion, requestBody, null, attemptStart,
+                        GenerationStatus.ERROR);
                 throw new AiProviderException("Gemini request failed", exception);
             }
         }
@@ -125,10 +142,23 @@ public class GeminiAiProvider implements AiProvider {
                 .putArray("parts")
                 .addObject()
                 .put("text", prompt);
+
+        ObjectNode generationConfig = root.putObject("generationConfig");
+        generationConfig.put("responseMimeType", "application/json");
+        generationConfig.set("responseJsonSchema", responseSchema);
+
         try {
             return objectMapper.writeValueAsString(root);
         } catch (JsonProcessingException exception) {
             throw new AiProviderException("Could not build Gemini request", exception);
+        }
+    }
+
+    private JsonNode loadResponseSchema() {
+        try (InputStream input = new ClassPathResource(RESPONSE_SCHEMA_PATH).getInputStream()) {
+            return objectMapper.readTree(input);
+        } catch (IOException exception) {
+            throw new IllegalStateException("Could not load " + RESPONSE_SCHEMA_PATH, exception);
         }
     }
 
@@ -162,12 +192,13 @@ public class GeminiAiProvider implements AiProvider {
         return text.toString();
     }
 
-    private void recordGeneration(String prompt, String requestBody, String rawResponse, long attemptStart,
-                                  GenerationStatus status) {
+    private void recordGeneration(String prompt, String promptVersion, String requestBody,
+                                  String rawResponse, long attemptStart, GenerationStatus status) {
         long durationMs = Duration.ofNanos(System.nanoTime() - attemptStart).toMillis();
         generationRepository.save(new TestGeneration(
                 PROVIDER,
                 properties.model(),
+                promptVersion,
                 prompt,
                 requestBody,
                 rawResponse,

@@ -1,0 +1,19 @@
+You are an experienced Java API tester. Generate black-box HTTP test definitions for exactly one endpoint.
+
+Endpoint: {{METHOD}} {{PATH}}
+Parameters: {{PARAMETERS}}
+Request body schema: {{REQUEST_SCHEMA}}
+Required request fields: {{REQUIRED_FIELDS}}
+Documented response statuses: {{RESPONSE_STATUSES}}
+
+Rules:
+- Return only a JSON array of test definitions. Do not include Markdown, code fences, or commentary.
+- Each definition must contain: testName, description, method, endpoint, requestBody, expectedStatus, category.
+- method must be exactly {{METHOD}} and endpoint exactly {{PATH}}.
+- category must be POSITIVE, NEGATIVE, or BOUNDARY.
+- expectedStatus must be one of the documented statuses above.
+- requestBody must be a JSON object using only fields from the request schema. Use {} when the endpoint has no body.
+- Cover, where applicable: valid/positive cases, missing required fields, invalid formats, boundary values, and duplicate/conflict cases.
+- Use only the documented endpoint, fields, and statuses. Never invent endpoints, fields, rules, or status codes.
+- Do not repeat the same method, endpoint, requestBody, and expectedStatus combination.
+- Generate between 3 and 6 definitions.

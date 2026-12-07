@@ -4,12 +4,12 @@ Dissertation project by Ibrohim. The assistant reads an OpenAPI specification, a
 (Google Gemini) for structured JSON test definitions, validates them, executes them with
 REST Assured against a sample Spring Boot API, and evaluates the result with JaCoCo and PIT.
 
-**Current status: Week 6 implemented and verified on the `develop` branch** — the assistant
-backend has an `AiProvider` abstraction, a Gemini client with rate-limit retries and request
-pacing, a mock provider, and `test_generations` persistence. A live call returned `GEMINI_OK`
-using `gemini-3.5-flash-lite`; all 18 automated tests are offline and never call Google. The
-sample API still has 15 documented endpoints, 30 manual tests, and a 94.24% line / 78.72% branch
-baseline. `main` contains Weeks 1–2; Weeks 3–6 are on `develop`.
+**Current status: Week 7 complete on the `develop` branch** — the AI Service now renders a v1
+prompt template, calls Gemini with a JSON response schema, parses the result into test
+definitions, and stores them in `test_cases`. A live run parsed **4/4 endpoints (100%)** and
+saved **20 definitions** with prompt version `v1`. The sample API still has 15 documented
+endpoints, 30 manual tests, and a 94.24% line / 78.72% branch baseline. `main` contains Weeks
+1–2; Weeks 3–7 are on `develop`.
 
 ## Repository layout
 
@@ -290,7 +290,7 @@ curl -s -X POST http://localhost:8081/api/projects/1/specification \
 curl -s http://localhost:8081/api/projects/1/endpoints
 ```
 
-Assistant tests (7 analyzer + 4 project API + 7 AI/provider/persistence = 18 automated tests):
+Assistant tests (7 analyzer + 4 project API + 7 AI/provider + 5 Week 7 generation/parser = 23 automated tests):
 
 ```powershell
 cd assistant-backend
@@ -335,9 +335,53 @@ If Java reports `PKIX path building failed` while curl succeeds, Java does not t
 organization's TLS root CA. Add the CA to a Java truststore (JDK `cacerts` plus the root CA) and
 point `JAVA_TOOL_OPTIONS` at it; this is environment configuration and is not committed.
 
-Without a key, the app and all 18 automated tests still run; only the manual Gemini call is
-skipped. No prompt templates, JSON-schema structured output, or AI Service wiring exist yet
-(Week 7).
+Without a key, the app and all 23 automated tests still run; only the manual Gemini call is
+skipped. Prompt templates and structured output are implemented in the AI Service section below.
+
+## AI Service: prompts and structured output (Week 7)
+
+- Prompt template: `assistant-backend/src/main/resources/prompts/v1/generate-tests.txt`
+- Response schema: `assistant-backend/src/main/resources/prompts/v1/test-definitions-schema.json`
+- Prompt version: `v1`, recorded in `test_generations` and `test_cases`.
+
+The v1 prompt tells Gemini to act as an experienced Java API tester and to cover positive,
+missing-field, invalid-format, boundary, and duplicate/conflict cases. It forbids inventing
+endpoints, fields, rules, or status codes. The provider sends the schema through Gemini’s
+`responseMimeType: application/json` and `responseJsonSchema` options.
+
+`AiService.generateForEndpoint(projectId, endpoint)`:
+
+1. Renders the v1 prompt for exactly one endpoint.
+2. Calls `AiProvider.generateTests(prompt, "v1")`.
+3. Parses the JSON array into `TestDefinition` objects.
+4. Saves each definition as a `TestCase` row with origin `CLOUD_AI`, validation status
+   `PENDING`, review status `PENDING`, and prompt version `v1`.
+
+Live verification (`StructuredGenerationManualCall`) generated for four endpoints, one request
+per endpoint:
+
+| Endpoint | Definitions |
+|----------|------------:|
+| `POST /api/users` | 5 |
+| `POST /api/products` | 4 |
+| `POST /api/orders` | 6 |
+| `POST /api/auth/register` | 5 |
+| **Result** | **4/4 parsed (100%), 20 saved** |
+
+The four `test_generations` rows all have prompt version `v1`; the 20 `test_cases` rows are
+`CLOUD_AI` / `PENDING` / `PENDING`.
+
+Run the live structured-output check:
+
+```powershell
+cd assistant-backend
+$env:GEMINI_API_KEY = "<your-key>"
+$env:JAVA_TOOL_OPTIONS = "-Djavax.net.ssl.trustStore=C:\Users\DELL\.dsh\ca\java-cacerts-with-corp -Djavax.net.ssl.trustStorePassword=changeit"
+.\mvnw.cmd -Dtest=StructuredGenerationManualCall test
+```
+
+There is no REST endpoint to trigger generation yet; that arrives in Week 8 together with
+validation and review. Saved generated tests are not yet validated or approved.
 
 ## Configuration
 
@@ -456,6 +500,24 @@ Gemini settings are listed in the AI provider section above. The API key is read
 | Manual Gemini call returns text | Done — live call returned `GEMINI_OK` with `gemini-3.5-flash-lite` |
 | `mvn clean package` in assistant-backend | BUILD SUCCESS with 18 automated tests |
 | Branch policy | Week 6 is on `develop`; `main` is unchanged |
+
+### Week 7
+
+| Requirement | Status |
+|-------------|--------|
+| Prompt templates under `resources/prompts/v1` | Done — `generate-tests.txt` and `test-definitions-schema.json` |
+| Prompt version recorded in each generation | Done — `prompt_version` = `v1` |
+| JSON schema for test definitions | Done — array of test-definition objects |
+| Gemini structured output | Done — `responseMimeType` + `responseJsonSchema` |
+| Prompt rules: positive, missing-field, invalid-format, boundary, duplicate | Done — explicit v1 prompt rules |
+| No invented endpoints/rules | Instructed explicitly in prompt; semantic correctness still evaluated later |
+| One endpoint per AI request | Done — `AiService.generateForEndpoint` |
+| Generate for 3–4 endpoints | Done — 4 endpoints live |
+| At least 90% responses parse as valid JSON | Done — **4/4 (100%)** |
+| Results saved | Done — 20 `test_cases` rows, origin `CLOUD_AI`, validation `PENDING` |
+| `mvn test` and package in assistant-backend | 23 automated tests pass; BUILD SUCCESS |
+| Manual structured-output check | `StructuredGenerationManualCall` — PASS |
+| Branch policy | Week 7 is on `develop`; `main` is unchanged |
 
 See [`docs/progress.md`](docs/progress.md) for the exact commands and observed output. The
 manual test command is documented above; it is excluded from the normal Maven suite.

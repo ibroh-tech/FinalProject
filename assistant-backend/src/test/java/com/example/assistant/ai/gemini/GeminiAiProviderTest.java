@@ -70,12 +70,15 @@ class GeminiAiProviderTest {
         assertEquals(1, requestCount.get());
         assertEquals("test-key", lastApiKey.get());
         assertTrue(lastRequestBody.get().contains("Generate tests for POST /api/users"));
+        assertTrue(lastRequestBody.get().contains("\"responseMimeType\":\"application/json\""));
+        assertTrue(lastRequestBody.get().contains("\"responseJsonSchema\""));
 
         ArgumentCaptor<TestGeneration> captor = ArgumentCaptor.forClass(TestGeneration.class);
         verify(generationRepository, times(1)).save(captor.capture());
         TestGeneration generation = captor.getValue();
         assertEquals("GEMINI", generation.getProvider());
         assertEquals("test-model", generation.getModelName());
+        assertEquals("v1", generation.getPromptVersion());
         assertEquals(GenerationStatus.SUCCESS, generation.getStatus());
         assertEquals("Generate tests for POST /api/users", generation.getPrompt());
         assertTrue(generation.getRequestBody().contains("Generate tests for POST /api/users"));

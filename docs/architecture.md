@@ -1,13 +1,13 @@
 # Architecture
 
-Status: **Week 6 baseline**. This document describes the target architecture and clearly marks
+Status: **Week 7 baseline**. This document describes the target architecture and clearly marks
 what exists today. The monorepo, PostgreSQL environment, and both Spring Boot applications exist.
 `sample-api` has 15 documented endpoints, 30 manual tests, and a JaCoCo baseline. The assistant
-backend creates projects, parses OpenAPI specifications, stores endpoints, and now has an
-`AiProvider` abstraction with a Gemini client (retries, pacing, `test_generations` persistence).
-Prompt/structured-output wiring is still pending. The live Gemini call was verified with
-`gemini-3.5-flash-lite` (response `GEMINI_OK`). Weeks 3–6 are on the `develop` branch; `main`
-contains Weeks 1–2.
+backend creates projects, parses OpenAPI specifications, stores endpoints, and generates
+structured test definitions with Gemini: v1 prompt templates, `responseJsonSchema` structured
+output, prompt-version recording, parsed `TestDefinition` objects, and `test_cases` storage.
+The live 4-endpoint run parsed 4/4 responses (100%) and saved 20 definitions. Validation/review
+wiring is Week 8. Weeks 3–7 are on the `develop` branch; `main` contains Weeks 1–2.
 
 ## 1. Purpose
 
@@ -46,7 +46,7 @@ definitions). Java code validates that data and builds the HTTP requests itself.
 | 1 | React dashboard (`assistant-ui`) | Upload spec, generate, review, run, view results | Planned, Week 13 |
 | 2 | Assistant backend | Projects, workflow coordination, REST API | Projects + analyzer, Week 5 |
 | 3 | API Analyzer | Parse OpenAPI into endpoint models (Swagger Parser) | Implemented, Week 5 |
-| 4 | AI Service | Prompt building, provider call, response parsing | Provider + Gemini client, Week 6; prompt wiring Week 7 |
+| 4 | AI Service | Prompt building, provider call, response parsing | Prompting + structured output + AI Service, Week 7; validation Week 8 |
 | 5 | Validation Engine | Schema check, endpoint/method allowlist, sanity checks | Planned, Week 8 |
 | 6 | Execution Engine | Build REST Assured calls, run, record results | Planned, Week 9 |
 | 7 | Evaluation Engine | JaCoCo, PIT, defect detection, timings | Planned, Weeks 10–12 |
@@ -235,8 +235,8 @@ The schema follows the project documentation:
 | `users` | Application users | Planned |
 | `projects` | Testing projects | Implemented Week 5 |
 | `api_endpoints` | Extracted method, path, parameters, schemas, responses | Implemented Week 5 |
-| `test_generations` | Provider, model name, prompt version, raw response, duration, status | Implemented Week 6 (prompt version pending) |
-| `test_cases` | Definition JSON, category, origin (`MANUAL` / `CLOUD_AI` / `LOCAL_AI`), validation and review status | Planned |
+| `test_generations` | Provider, model name, prompt version, raw response, duration, status | Implemented Weeks 6–7 |
+| `test_cases` | Definition JSON, category, origin (`MANUAL` / `CLOUD_AI` / `LOCAL_AI`), validation and review status | Implemented Week 7 (validation/review pending) |
 | `test_executions` | Expected vs actual status, result, duration, run id | Planned |
 | `evaluation_reports` | Line/branch coverage, mutation score, defects detected, validity rate, times | Planned |
 
@@ -247,8 +247,9 @@ The sample API keeps its own tables in the separate `sample_api` database: `user
 schema above. Orders store `userId` and `productId` values to keep the sample API simple; no
 foreign keys are declared for those two columns.
 
-`projects` and `api_endpoints` JPA entities are implemented. The remaining tables will be added
-in later weeks; `ddl-auto: update` manages the development schema.
+`projects`, `api_endpoints`, `test_generations`, and `test_cases` JPA entities are implemented.
+The remaining tables will be added in later weeks; `ddl-auto: update` manages the development
+schema.
 
 ## 8. AI provider abstraction (implemented Week 6)
 
@@ -293,9 +294,37 @@ Behaviour:
 - On this machine, Java also needed a truststore containing the corporate root CA; curl worked
   without it. The truststore is environment configuration, not project code.
 
-Recording table `test_generations`: provider, model name, prompt, request body, raw response,
-duration, status (`SUCCESS` / `RATE_LIMITED` / `ERROR`), created timestamp. Prompt version and
-project/endpoint association will be added with the Week 7 AI Service.
+Recording table `test_generations`: provider, model name, prompt version, prompt, request body,
+raw response, duration, status (`SUCCESS` / `RATE_LIMITED` / `ERROR`), created timestamp.
+Project/endpoint association is still pending.
+
+### 8.1 Prompting and structured generation (Week 7)
+
+```
+AiService.generateForEndpoint(projectId, endpoint)
+   │
+   ├─ PromptTemplate (v1) ── prompts/v1/generate-tests.txt
+   ├─ AiProvider.generateTests(prompt, "v1")
+   │     └─ Gemini request: responseMimeType=application/json
+   │                        responseJsonSchema=prompts/v1/test-definitions-schema.json
+   ├─ TestDefinitionParser → List<TestDefinition>
+   └─ TestCaseWriter → test_cases (origin CLOUD_AI, validation/review PENDING)
+```
+
+- One endpoint per AI request; no whole-project prompts.
+- The v1 prompt instructs the model to act as an experienced Java API tester, cover positive,
+  missing-field, invalid-format, boundary, and duplicate/conflict cases, and avoid inventing
+  endpoints, fields, rules, or statuses.
+- The response schema is an array of test-definition objects with `testName`, `description`,
+  `method`, `endpoint`, `requestBody`, `expectedStatus`, and `category`.
+- Gemini 3.5 uses `responseJsonSchema` (JSON Schema 2020-12), which supports arbitrary request
+  body objects; `responseSchema` rejected `additionalProperties`.
+- `test_generations.prompt_version` is set to `v1` for every attempt.
+- `test_cases` stores the definition JSON, denormalised name/method/endpoint/category, origin
+  `CLOUD_AI`, validation `PENDING`, review `PENDING`, and prompt version `v1`.
+- If parsing fails, the raw generation remains stored and no test cases are written. Week 8 adds
+  schema/allowlist validation and review.
+- Live verification: 4 endpoints → 4/4 parsed (100%), 20 definitions saved.
 
 ## 9. Trust boundaries and safety rules
 
@@ -303,6 +332,8 @@ project/endpoint association will be added with the Week 7 AI Service.
 |------|---------|
 | LLM returns executable code | Output is data only; Java builds every request |
 | Hallucinated endpoints | Analyzer allowlist of method + path from the uploaded spec |
+| Invalid/non-JSON model output | Response schema, strict parser, raw generation retained on parse failure |
+| Hallucinated business rules | Prompt forbids invention; structural validation arrives Week 8, semantic accuracy is measured in the experiment |
 | Undocumented status codes | `expectedStatus` must be documented for that operation |
 | Huge or malformed payloads | JSON schema validation, size limits, request timeout |
 | Secrets exposure | API key from environment variable only; header-based; `.env` ignored |
@@ -403,12 +434,27 @@ three times because output varies. Report failures honestly.
 | Enforce a configurable inter-request delay | Reduces rate-limit bursts and makes request pacing explicit. |
 | Manual live test tagged `manual` and env-gated | Keeps the normal suite offline while providing a real-call check when a key is available; verified with `gemini-3.5-flash-lite`. |
 
-## 17. Deliberately not implemented yet
+## 17. Week 7 decisions
 
-- Prompt templates, structured JSON output, and the AI Service that turns endpoints into prompts (Week 7).
-- Prompt version and project/endpoint association in `test_generations` (Week 7).
-- Validation engine, test-case review, and test storage (Week 8).
-- Execution and evaluation engines, PIT, and database-backed generated tests (Weeks 9–12).
+| Decision | Rationale |
+|----------|-----------|
+| Prompt templates as classpath files under `prompts/v1` | Versioned, reviewable prompts; the version is recorded with every generation. |
+| Explicit v1 prompt rules | Covers positive, missing-field, invalid-format, boundary, and duplicate cases while forbidding invented endpoints/rules. |
+| `responseJsonSchema` instead of `responseSchema` | Gemini 3.5 accepted JSON Schema 2020-12 with arbitrary request-body objects; `responseSchema` rejected `additionalProperties`. |
+| Fixed test-definition array schema | Predictable shape for parsing and later validation; the request body remains an arbitrary JSON object. |
+| One endpoint per AI request | Keeps prompts small and matches the weekly brief; the service loops in the caller. |
+| `TestDefinition` + strict parser | Converts Gemini text into typed objects; code-fence tolerance is a small robustness measure. |
+| Introduce `test_cases` with `PENDING` statuses | Persists results immediately; Week 8 adds validation/review transitions without changing the schema. |
+| Separate `TestCaseWriter` transaction | A parse/save failure cannot roll back the already-recorded `test_generations` evidence. |
+| Prompt version stored in both tables | Makes generated test cases traceable to the exact prompt version. |
+| Live 4-endpoint run | 4/4 responses parsed (100%), 20 definitions saved; meets the ≥90% criterion. |
+
+## 18. Deliberately not implemented yet
+
+- Validation engine, duplicate/allowlist checks, review transitions, and generate/list/review REST endpoints (Week 8).
+- Generation-to-test-case linkage and project/endpoint association in `test_generations` (Week 8).
+- Semantic validation of AI-invented business rules (structural validation plus experiment analysis).
+- Execution and evaluation engines, PIT, and database-backed generated test execution (Weeks 9–12).
 - React dashboard (Week 13) and local Ollama provider (bonus, only if schedule allows).
 - Project-list endpoint (will be added when the UI needs it).
 - Corporate TLS truststore setup: environment-specific and not part of the application code.

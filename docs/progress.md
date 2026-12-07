@@ -635,7 +635,8 @@ Generation statuses:
   a truststore containing the JDK cacerts plus `gpu-uz-root-ca.pem` (persistent copy at
   `C:\Users\DELL\.dsh\ca\java-cacerts-with-corp`). Normal Maven runs and the app need the same
   `JAVA_TOOL_OPTIONS` truststore setting on this machine.
-- `test_generations` does not yet store `project_id`, endpoint ID, or prompt version; Week 7 adds them.
+- `test_generations` did not store project/endpoint association or prompt version in Week 6.
+  Prompt version was added in Week 7; project/endpoint linkage is still pending.
 - There is no AI Service or REST endpoint that calls the provider yet; only the provider bean and manual/unit tests.
 - Request pacing and backoff use blocking `Thread.sleep`; acceptable for a single workflow, but not ideal under concurrent load.
 - Only 429 is retried; network errors and 5xx responses are not retried.
@@ -661,3 +662,134 @@ Generation statuses:
 Store prompt templates under `resources/prompts/v1`, define the test-definition JSON schema, use
 Gemini structured output, and build the AI Service that turns one `EndpointInfo` into a prompt,
 calls the provider, parses the JSON array, and saves generated definitions.
+
+## Week 7 — Prompts and structured output
+
+**Goal:** Gemini returns valid test definitions.
+
+**Dates:** 2026-12-07
+
+**Branch:** `develop` (not merged into `main`; `main` remains at Week 2).
+
+### Tasks from the brief
+
+- [x] Store prompt templates under `resources/prompts/v1/`.
+- [x] Include the prompt version in every generation record.
+- [x] Define the JSON schema for test definitions and use Gemini structured output.
+- [x] Prompt rules for positive, missing-field, invalid-format, boundary, and duplicate cases; no invented endpoints/rules.
+- [x] Generate for 3–4 endpoints, one endpoint per request.
+- [x] At least 90% of responses parse as valid JSON; results saved; prompt version recorded.
+
+### What was built
+
+| Area | Result |
+|------|--------|
+| Prompt template | `resources/prompts/v1/generate-tests.txt` |
+| Response schema | `resources/prompts/v1/test-definitions-schema.json` |
+| Structured output | Gemini `responseMimeType=application/json` + `responseJsonSchema` |
+| Prompt version | `v1` in `test_generations.prompt_version` and `test_cases.prompt_version` |
+| Model | `TestDefinition`, `TestCategory`, `TestDefinitionParser` |
+| AI Service | `AiService.generateForEndpoint(projectId, EndpointInfo)` |
+| Persistence | `test_cases` entity/repository/writer; origin `CLOUD_AI`, validation/review `PENDING` |
+| Tests | 23 automated tests + 1 manual live structured-output test |
+
+Prompt rules included:
+
+- Act as an experienced Java API tester.
+- Return only a JSON array of definitions.
+- Cover positive, missing-field, invalid-format, boundary, and duplicate/conflict cases where applicable.
+- Use only the endpoint, fields, and documented statuses supplied in the prompt.
+- Generate between 3 and 6 definitions.
+- Never invent endpoints, fields, rules, or status codes.
+
+Structured output:
+
+- Gemini 3.5 accepted `responseJsonSchema` with JSON Schema 2020-12.
+- The schema is an array of objects with `testName`, `description`, `method`, `endpoint`,
+  `requestBody`, `expectedStatus`, and `category`.
+- The request body is an arbitrary JSON object (`additionalProperties: true`), which
+  `responseSchema` rejected; `responseJsonSchema` handled it correctly.
+- `TestDefinitionParser` parses the array, tolerates a Markdown fence, and rejects malformed JSON.
+
+Generation flow:
+
+1. `AiService` verifies the project exists.
+2. `PromptTemplate` renders one endpoint (method, path, parameters, request schema, required
+   fields, documented statuses).
+3. `GeminiAiProvider.generateTests(prompt, "v1")` calls Gemini and records the generation.
+4. `TestDefinitionParser` turns the response into `TestDefinition` objects.
+5. `TestCaseWriter` saves them as `test_cases` with `CLOUD_AI`, `PENDING`, `PENDING`, and `v1`.
+
+### Verification record
+
+| Check | Command/result | Result |
+|-------|----------------|--------|
+| Automated tests | `mvn -B -ntp test` in `assistant-backend/` | 23 tests, 0 failures |
+| Build/package | `mvn -B -ntp clean package -DskipTests` | BUILD SUCCESS |
+| Live structured generation | `mvn -Dtest=StructuredGenerationManualCall test` with key + truststore | PASS |
+| Endpoint 1 | `POST /api/users` | 5 definitions parsed |
+| Endpoint 2 | `POST /api/products` | 4 definitions parsed |
+| Endpoint 3 | `POST /api/orders` | 6 definitions parsed |
+| Endpoint 4 | `POST /api/auth/register` | 5 definitions parsed |
+| Parse success | 4/4 endpoints | **100%** (≥90% required) |
+| Saved definitions | `test_cases` | **20** rows, `CLOUD_AI` / `PENDING` / `PENDING` / `v1` |
+| Prompt version | `test_generations` | 4 rows `v1`, status `SUCCESS` |
+| Request schema | `test_generations.request_body` | contains `responseJsonSchema` |
+| Database | `psql -d assistant_db` | `test_cases` and `test_generations` populated |
+
+The four live generation durations were roughly 1.4–2.2 seconds each. The prompt text starts
+with "You are an experienced Java API tester"; the request body contains the JSON schema.
+
+### Decisions made
+
+1. Prompt templates are classpath files under `prompts/v1`, not inline strings.
+2. Use `responseJsonSchema` for JSON Schema 2020-12; `responseSchema` cannot express arbitrary
+   request-body objects.
+3. Keep one endpoint per AI request; batch iteration belongs in the caller/Week 8 endpoint.
+4. Parse into `TestDefinition` records before persistence; raw generation stays available.
+5. Introduce `test_cases` now with `PENDING` statuses so generation results are saved before the
+   Week 8 validation/review work.
+6. Save test cases in a separate transaction so a parse/save failure cannot roll back the
+   already-recorded Gemini request/response.
+7. Record `v1` in both `test_generations` and `test_cases`.
+8. Use a local-stub provider for automated provider tests and a `mock-ai` profile for the AI
+   Service integration test; the live test is manual.
+
+### Known problems / risks
+
+- There is no REST endpoint to trigger generation yet; only the AI Service and manual test.
+  Week 8 adds generate/list/review endpoints.
+- All 20 `test_cases` are unvalidated and unreviewed (`PENDING` / `PENDING`). Week 8 is required
+  before they can be executed.
+- `test_generations` still has no project/endpoint association; `test_cases` has the project FK
+  but no generation FK.
+- The prompt explicitly forbids invented rules, but semantic hallucinations remain possible
+  (for example, describing a conflict case that the endpoint does not document). Week 8 checks
+  structure/allowlists; semantic accuracy is evaluated in the experiment.
+- The response schema is fixed for all endpoints; request-body properties are arbitrary. A
+  per-endpoint dynamic schema could improve control later.
+- The parser checks JSON syntax, not required fields or status allowlists. Missing category/name
+  values are stored with nullable columns and must be rejected by Week 8 validation.
+- `test_cases` has no duplicate constraint or deduplication yet.
+- Prompt version is a code constant (`v1`); changing the template without incrementing it would
+  mislabel new generations. The version must be bumped with the resource path.
+- The live run used the development `assistant_db`; the default tests delete these rows, so the
+  live evidence must be regenerated after a full test run.
+- Gemini calls are blocking and rely on the corporate Java truststore for TLS.
+- `responseJsonSchema` support is tied to the working Gemini 3.5 model; older models may reject it.
+- The manual test leaves 20 test cases and 4 generation rows in the dev database.
+
+### Week 7 summary (5 lines)
+
+1. Added versioned v1 prompt templates and a test-definition JSON schema.
+2. Switched Gemini to `responseJsonSchema` structured output and recorded prompt version in every generation.
+3. Added `TestDefinition`, a strict parser, and the AI Service that works one endpoint per request.
+4. Saved 20 generated definitions for 4 endpoints (4/4 parse = 100%); 23 automated tests pass.
+5. Work is on `develop`; REST generation, validation, review, and execution remain for Week 8 onward.
+
+### Next week (Week 8)
+
+Implement the Validation Engine (required fields, types, category, endpoint/method allowlist,
+documented `expectedStatus`, body size, duplicates), add generate/list/review REST endpoints,
+keep invalid definitions with reasons, and add unit tests for valid, invalid, duplicate, and
+unsupported definitions.

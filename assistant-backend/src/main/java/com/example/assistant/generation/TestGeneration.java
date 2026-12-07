@@ -25,6 +25,9 @@ public class TestGeneration {
     @Column(nullable = false, length = 100)
     private String modelName;
 
+    @Column(length = 20)
+    private String promptVersion;
+
     @Column(nullable = false, columnDefinition = "TEXT")
     private String prompt;
 
@@ -47,10 +50,12 @@ public class TestGeneration {
     protected TestGeneration() {
     }
 
-    public TestGeneration(String provider, String modelName, String prompt, String requestBody,
-                          String rawResponse, long durationMs, GenerationStatus status, Instant createdAt) {
+    public TestGeneration(String provider, String modelName, String promptVersion, String prompt,
+                          String requestBody, String rawResponse, long durationMs,
+                          GenerationStatus status, Instant createdAt) {
         this.provider = provider;
         this.modelName = modelName;
+        this.promptVersion = promptVersion;
         this.prompt = prompt;
         this.requestBody = requestBody;
         this.rawResponse = rawResponse;
@@ -69,6 +74,10 @@ public class TestGeneration {
 
     public String getModelName() {
         return modelName;
+    }
+
+    public String getPromptVersion() {
+        return promptVersion;
     }
 
     public String getPrompt() {

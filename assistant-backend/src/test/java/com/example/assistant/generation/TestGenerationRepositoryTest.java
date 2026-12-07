@@ -33,6 +33,7 @@ class TestGenerationRepositoryTest {
         TestGeneration saved = generationRepository.save(new TestGeneration(
                 "GEMINI",
                 "test-model",
+                "v1",
                 "Generate tests for POST /api/users",
                 "{\"contents\":[{\"parts\":[{\"text\":\"Generate tests for POST /api/users\"}]}]}",
                 "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"[]\"}]}}]}",
@@ -44,6 +45,7 @@ class TestGenerationRepositoryTest {
         TestGeneration loaded = generationRepository.findById(saved.getId()).orElseThrow();
         assertEquals("GEMINI", loaded.getProvider());
         assertEquals("test-model", loaded.getModelName());
+        assertEquals("v1", loaded.getPromptVersion());
         assertTrue(loaded.getPrompt().contains("/api/users"));
         assertTrue(loaded.getRequestBody().contains("contents"));
         assertTrue(loaded.getRawResponse().contains("candidates"));
