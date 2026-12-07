@@ -50,6 +50,9 @@ public class TestCase {
     @Column(nullable = false, length = 20)
     private ValidationStatus validationStatus;
 
+    @Column(columnDefinition = "TEXT")
+    private String validationReason;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private ReviewStatus reviewStatus;
@@ -67,8 +70,9 @@ public class TestCase {
     }
 
     public TestCase(Project project, String testName, String method, String endpoint, TestCategory category,
-                    TestOrigin origin, ValidationStatus validationStatus, ReviewStatus reviewStatus,
-                    String definitionJson, String promptVersion, Instant createdAt) {
+                    TestOrigin origin, ValidationStatus validationStatus, String validationReason,
+                    ReviewStatus reviewStatus, String definitionJson, String promptVersion,
+                    Instant createdAt) {
         this.project = project;
         this.testName = testName;
         this.method = method;
@@ -76,6 +80,7 @@ public class TestCase {
         this.category = category;
         this.origin = origin;
         this.validationStatus = validationStatus;
+        this.validationReason = validationReason;
         this.reviewStatus = reviewStatus;
         this.definitionJson = definitionJson;
         this.promptVersion = promptVersion;
@@ -114,8 +119,16 @@ public class TestCase {
         return validationStatus;
     }
 
+    public String getValidationReason() {
+        return validationReason;
+    }
+
     public ReviewStatus getReviewStatus() {
         return reviewStatus;
+    }
+
+    public void review(ReviewStatus reviewStatus) {
+        this.reviewStatus = reviewStatus;
     }
 
     public String getDefinitionJson() {

@@ -13,7 +13,7 @@ import com.example.assistant.testcase.TestCase;
 import com.example.assistant.testcase.TestCaseRepository;
 import com.example.assistant.testcase.TestDefinition;
 import com.example.assistant.testcase.TestOrigin;
-import com.example.assistant.testcase.ValidationStatus;
+import com.example.assistant.validation.ValidatedDefinition;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -32,23 +32,28 @@ public class TestCaseWriter {
     }
 
     @Transactional
-    public List<TestCase> save(Long projectId, List<TestDefinition> definitions, String promptVersion) {
+    public List<TestCase> save(Long projectId, List<ValidatedDefinition> validatedDefinitions,
+                               String promptVersion) {
         Project project = projectRepository.getReferenceById(projectId);
         Instant now = Instant.now();
 
-        List<TestCase> cases = definitions.stream()
-                .map(definition -> new TestCase(
-                        project,
-                        definition.testName(),
-                        definition.method(),
-                        definition.endpoint(),
-                        definition.category(),
-                        TestOrigin.CLOUD_AI,
-                        ValidationStatus.PENDING,
-                        ReviewStatus.PENDING,
-                        writeDefinition(definition),
-                        promptVersion,
-                        now))
+        List<TestCase> cases = validatedDefinitions.stream()
+                .map(validated -> {
+                    TestDefinition definition = validated.definition();
+                    return new TestCase(
+                            project,
+                            definition.testName(),
+                            definition.method(),
+                            definition.endpoint(),
+                            definition.category(),
+                            TestOrigin.CLOUD_AI,
+                            validated.status(),
+                            validated.reason(),
+                            ReviewStatus.PENDING,
+                            writeDefinition(definition),
+                            promptVersion,
+                            now);
+                })
                 .toList();
 
         return testCaseRepository.saveAll(cases);

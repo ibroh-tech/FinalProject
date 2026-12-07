@@ -10,6 +10,9 @@ import com.example.assistant.project.ProjectNotFoundException;
 import com.example.assistant.project.ProjectRepository;
 import com.example.assistant.testcase.TestCase;
 import com.example.assistant.testcase.TestDefinition;
+import com.example.assistant.testcase.ValidationStatus;
+import com.example.assistant.validation.TestCaseValidator;
+import com.example.assistant.validation.ValidatedDefinition;
 
 @Service
 public class AiService {
@@ -18,15 +21,17 @@ public class AiService {
     private final AiProvider aiProvider;
     private final PromptTemplate promptTemplate;
     private final TestDefinitionParser testDefinitionParser;
+    private final TestCaseValidator testCaseValidator;
     private final TestCaseWriter testCaseWriter;
 
     public AiService(ProjectRepository projectRepository, AiProvider aiProvider,
                      PromptTemplate promptTemplate, TestDefinitionParser testDefinitionParser,
-                     TestCaseWriter testCaseWriter) {
+                     TestCaseValidator testCaseValidator, TestCaseWriter testCaseWriter) {
         this.projectRepository = projectRepository;
         this.aiProvider = aiProvider;
         this.promptTemplate = promptTemplate;
         this.testDefinitionParser = testDefinitionParser;
+        this.testCaseValidator = testCaseValidator;
         this.testCaseWriter = testCaseWriter;
     }
 
@@ -37,13 +42,21 @@ public class AiService {
         String prompt = promptTemplate.render(endpoint);
         String response = aiProvider.generateTests(prompt, promptTemplate.version());
         List<TestDefinition> definitions = testDefinitionParser.parse(response);
-        List<TestCase> saved = testCaseWriter.save(projectId, definitions, promptTemplate.version());
+        List<ValidatedDefinition> validated = testCaseValidator.validate(projectId, definitions);
+        List<TestCase> saved = testCaseWriter.save(projectId, validated, promptTemplate.version());
+
+        int validCount = (int) validated.stream()
+                .filter(item -> item.status() == ValidationStatus.VALID)
+                .count();
+        int invalidCount = validated.size() - validCount;
 
         return new AiGenerationResult(
                 projectId,
                 promptTemplate.version(),
                 endpoint.method(),
                 endpoint.path(),
-                saved.size());
+                saved.size(),
+                validCount,
+                invalidCount);
     }
 }

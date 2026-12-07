@@ -4,12 +4,12 @@ Dissertation project by Ibrohim. The assistant reads an OpenAPI specification, a
 (Google Gemini) for structured JSON test definitions, validates them, executes them with
 REST Assured against a sample Spring Boot API, and evaluates the result with JaCoCo and PIT.
 
-**Current status: Week 7 complete on the `develop` branch** — the AI Service now renders a v1
-prompt template, calls Gemini with a JSON response schema, parses the result into test
-definitions, and stores them in `test_cases`. A live run parsed **4/4 endpoints (100%)** and
-saved **20 definitions** with prompt version `v1`. The sample API still has 15 documented
-endpoints, 30 manual tests, and a 94.24% line / 78.72% branch baseline. `main` contains Weeks
-1–2; Weeks 3–7 are on `develop`.
+**Current status: Week 8 complete on the `develop` branch** — the assistant now generates tests
+for a project through REST, validates every definition, stores valid and invalid tests with
+reasons, lists them, and supports approve/reject review. The live REST chain processed two
+endpoints and saved **7 valid definitions**; one was approved. All **34 automated tests** pass.
+The sample API still has 15 documented endpoints, 30 manual tests, and a 94.24% line / 78.72%
+branch baseline. `main` contains Weeks 1–2; Weeks 3–8 are on `develop`.
 
 ## Repository layout
 
@@ -290,7 +290,7 @@ curl -s -X POST http://localhost:8081/api/projects/1/specification \
 curl -s http://localhost:8081/api/projects/1/endpoints
 ```
 
-Assistant tests (7 analyzer + 4 project API + 7 AI/provider + 5 Week 7 generation/parser = 23 automated tests):
+Assistant tests (7 analyzer + 4 project API + 7 AI/provider + 5 Week 7 generation/parser + 8 validation + 3 Week 8 REST workflow = 34 automated tests):
 
 ```powershell
 cd assistant-backend
@@ -380,8 +380,69 @@ $env:JAVA_TOOL_OPTIONS = "-Djavax.net.ssl.trustStore=C:\Users\DELL\.dsh\ca\java-
 .\mvnw.cmd -Dtest=StructuredGenerationManualCall test
 ```
 
-There is no REST endpoint to trigger generation yet; that arrives in Week 8 together with
-validation and review. Saved generated tests are not yet validated or approved.
+There is now a REST workflow for generation, listing and review; see the next section.
+Saved tests move from `PENDING` to `VALID`/`INVALID` and can be approved or rejected.
+
+## Validation and review workflow (Week 8)
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| POST | `/api/projects/{id}/generate` | Generate one request per stored endpoint, validate, save all definitions |
+| GET | `/api/projects/{id}/tests` | List generated tests with validation/review status and definition JSON |
+| PUT | `/api/tests/{id}/review` | Approve or reject a test: `{"reviewStatus":"APPROVED"}` or `{"reviewStatus":"REJECTED"}` |
+
+The generation response is a summary:
+
+```json
+{
+  "projectId": 1,
+  "endpointCount": 2,
+  "generatedCount": 7,
+  "validCount": 7,
+  "invalidCount": 0,
+  "failures": []
+}
+```
+
+Validation rules:
+
+- required fields, correct JSON types and a valid category (`POSITIVE`, `NEGATIVE`, `BOUNDARY`)
+- method + endpoint must exist in the uploaded specification
+- `expectedStatus` must be one of the statuses documented for that operation
+- request body must be a JSON object and no larger than 16 KB
+- duplicates (same method, endpoint, body and expected status) are detected using canonical JSON
+- invalid and duplicate definitions are stored with `validationStatus=INVALID` and a clear
+  `validationReason`; they are never deleted
+- only `VALID` tests can be approved; invalid tests can only be rejected or left pending
+
+Example:
+
+```bash
+# Generate for every endpoint in the project
+curl -s -X POST http://localhost:8081/api/projects/1/generate
+
+# List tests
+curl -s http://localhost:8081/api/projects/1/tests
+
+# Approve a valid test
+curl -s -X PUT http://localhost:8081/api/tests/1/review \
+  -H "Content-Type: application/json" \
+  -d '{"reviewStatus":"APPROVED"}'
+```
+
+Live verification (`Week8FullChainManualCall`) used a two-endpoint specification:
+
+```text
+Generation summary: projectId=50, endpointCount=2, generatedCount=7,
+                    validCount=7, invalidCount=0, failures=[]
+```
+
+All seven tests were stored as `CLOUD_AI` / `VALID`; one was approved. Invalid tests are kept
+with reasons and cannot be approved, which is covered by the automated REST workflow test.
+
+Generation is synchronous and loops over every endpoint, so a full 15-endpoint project takes
+longer and can hit Gemini rate limits. Per-endpoint failures are returned in `failures` and do
+not discard tests generated for other endpoints.
 
 ## Configuration
 
@@ -518,6 +579,25 @@ Gemini settings are listed in the AI provider section above. The API key is read
 | `mvn test` and package in assistant-backend | 23 automated tests pass; BUILD SUCCESS |
 | Manual structured-output check | `StructuredGenerationManualCall` — PASS |
 | Branch policy | Week 7 is on `develop`; `main` is unchanged |
+
+### Week 8
+
+| Requirement | Status |
+|-------------|--------|
+| Validation Engine with clear reasons | Done — structural, allowlist, status, size and duplicate checks |
+| `test_cases` origin/validation/review statuses | Done — existing entity extended with `validationReason` |
+| `POST /api/projects/{id}/generate` | Done — one AI request per endpoint, then validate/save |
+| `GET /api/projects/{id}/tests` | Done — returns definition JSON, validation/review status and reason |
+| `PUT /api/tests/{id}/review` | Done — APPROVED/REJECTED; only VALID tests can be approved |
+| Invalid tests kept with reasons | Done — stored as INVALID, never deleted; tested |
+| Duplicate definitions marked and skipped | Done — canonical JSON duplicate detection; tested |
+| Unsupported endpoints/methods rejected | Done — project endpoint allowlist; tested |
+| Undocumented status rejected | Done — documented-status allowlist; tested |
+| Unit tests: valid, invalid, duplicate, unsupported | Done — 8 validator tests |
+| Full REST chain: spec → analysis → Gemini → validation → saved tests | Done — live 2-endpoint run: 7 generated, 7 valid, 0 failures |
+| Review workflow through REST | Done — one test approved; invalid approval blocked |
+| `mvn test` in assistant-backend | BUILD SUCCESS with 34 automated tests |
+| Branch policy | Week 8 is on `develop`; `main` is unchanged |
 
 See [`docs/progress.md`](docs/progress.md) for the exact commands and observed output. The
 manual test command is documented above; it is excluded from the normal Maven suite.

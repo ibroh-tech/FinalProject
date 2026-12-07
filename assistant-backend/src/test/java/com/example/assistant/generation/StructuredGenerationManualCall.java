@@ -18,6 +18,7 @@ import com.example.assistant.analyzer.EndpointInfo;
 import com.example.assistant.analyzer.OpenApiAnalyzer;
 import com.example.assistant.project.Project;
 import com.example.assistant.project.ProjectRepository;
+import com.example.assistant.project.ProjectService;
 import com.example.assistant.testcase.TestCaseRepository;
 
 /**
@@ -49,6 +50,9 @@ class StructuredGenerationManualCall {
     private ProjectRepository projectRepository;
 
     @Autowired
+    private ProjectService projectService;
+
+    @Autowired
     private TestCaseRepository testCaseRepository;
 
     @Autowired
@@ -65,6 +69,7 @@ class StructuredGenerationManualCall {
                 "Week 7 live " + Instant.now(),
                 "Live structured-output verification",
                 Instant.now()));
+        projectService.uploadSpecification(project.getId(), specification);
 
         long casesBefore = testCaseRepository.count();
         Instant startedAt = Instant.now().minusSeconds(1);
@@ -81,7 +86,9 @@ class StructuredGenerationManualCall {
                 AiGenerationResult result = aiService.generateForEndpoint(project.getId(), endpoint);
                 parsedResponses++;
                 definitionsSaved += result.definitionCount();
-                System.out.println("PARSED " + target + " -> " + result.definitionCount() + " definitions");
+                System.out.println("PARSED " + target + " -> " + result.definitionCount()
+                        + " definitions (" + result.validCount() + " valid, "
+                        + result.invalidCount() + " invalid)");
             } catch (AiResponseParseException exception) {
                 System.out.println("PARSE FAILED " + target + ": " + exception.getMessage());
             }

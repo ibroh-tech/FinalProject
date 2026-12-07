@@ -793,3 +793,121 @@ Implement the Validation Engine (required fields, types, category, endpoint/meth
 documented `expectedStatus`, body size, duplicates), add generate/list/review REST endpoints,
 keep invalid definitions with reasons, and add unit tests for valid, invalid, duplicate, and
 unsupported definitions.
+
+## Week 8 — Validation, storage and review
+
+**Goal:** only safe, supported tests move forward.
+
+**Dates:** 2026-12-07
+
+**Branch:** `develop` (not merged into `main`; `main` remains at Week 2).
+
+### Tasks from the brief
+
+- [x] Validation Engine with clear reason messages.
+- [x] `test_cases` entity with origin, validation status and review status.
+- [x] `POST /api/projects/{id}/generate`.
+- [x] `GET /api/projects/{id}/tests`.
+- [x] `PUT /api/tests/{id}/review`.
+- [x] Unit tests for valid, invalid, duplicate and unsupported definitions.
+- [x] Full chain spec → analysis → Gemini → validation → saved tests through REST.
+- [x] Invalid tests are kept with reasons.
+
+### What was built
+
+| Area | Result |
+|------|--------|
+| Validation | `TestCaseValidator` + `ValidatedDefinition` |
+| Rules | required fields/types, category, endpoint/method allowlist, documented status, 16 KB body limit, duplicate key |
+| Persistence | `test_cases.validation_reason`; invalid and duplicate rows are kept as `INVALID` |
+| Generate API | `POST /api/projects/{id}/generate` with `GenerationSummary` |
+| List API | `GET /api/projects/{id}/tests` with `TestCaseResponse` |
+| Review API | `PUT /api/tests/{id}/review` with `APPROVED`/`REJECTED` |
+| Review rules | only `VALID` tests can be approved; `REJECTED` allowed for any test; `PENDING` is not accepted |
+| Service flow | `ProjectGenerationService` loops endpoints, catches per-endpoint failures, runs AI + validation + save |
+| Tests | 8 validator tests + 3 REST workflow tests, plus existing 23 = **34 automated tests** |
+
+Validation behaviour:
+
+- `testName`, `description`, `method`, `endpoint`, `requestBody`, `expectedStatus` and `category`
+  are required.
+- `category` must be `POSITIVE`, `NEGATIVE` or `BOUNDARY`.
+- method + path must exist in the project's extracted endpoints.
+- `expectedStatus` must be one of the documented statuses for that operation.
+- `requestBody` must be a JSON object of at most 16,384 bytes.
+- duplicate key = method + endpoint + expected status + canonical request-body JSON.
+- Duplicates are checked against existing `VALID` tests and earlier definitions in the same
+  generation batch.
+- Every definition is stored, including `INVALID` and duplicate ones, with a clear
+  `validationReason`.
+- Reviewing an invalid test as `APPROVED` returns **409 Conflict**; rejecting it is allowed.
+
+REST workflow verified with a mock provider:
+
+1. Create project → upload spec → `POST /generate` → 1 valid test.
+2. `GET /tests` → test with `VALID` + `PENDING`.
+3. `PUT /tests/{id}/review` with `APPROVED` → `APPROVED`.
+4. Project with no endpoints → `POST /generate` → 400.
+5. Invalid test stored with reason; approval → 409; rejection → 200.
+
+### Verification record
+
+| Check | Command/result | Result |
+|-------|----------------|--------|
+| Automated tests | `mvn -B -ntp test` in `assistant-backend/` | 34 tests, 0 failures |
+| Validator unit tests | `TestCaseValidatorTest` | 8 passed |
+| REST workflow tests | `ProjectGenerationApiTest` | 3 passed |
+| Existing regression | analyzer, AI, project tests | 23 passed |
+| Live full chain | `mvn -Dtest=Week8FullChainManualCall test` with key + truststore | PASS |
+| Live endpoints | 2 endpoints | 2/2 generated |
+| Live definitions | 7 definitions | 7 VALID, 0 INVALID, 0 failures |
+| Review | one valid test approved | `APPROVED` |
+| Generation records | `test_generations` | 2 rows, model `gemini-3.5-flash-lite`, `v1`, `SUCCESS` |
+| Stored tests | `test_cases` | 7 `CLOUD_AI` rows; 1 approved, 6 pending |
+| Invalid retention | mock REST test | invalid row kept with `validationReason`; approval blocked |
+| Build/package | `mvn clean package -DskipTests` | BUILD SUCCESS |
+
+### Decisions made
+
+1. Validate after parsing and before writing test cases, so invalid definitions never enter the valid set.
+2. Keep invalid definitions with `INVALID` and a reason; do not delete them because they are evaluation data.
+3. Use the project's stored endpoints as the method/path allowlist.
+4. Use documented response statuses from the OpenAPI analysis as the status allowlist.
+5. Use canonical JSON for duplicate detection so property order does not create false uniqueness.
+6. Compare duplicates against existing valid tests and the current batch.
+7. Only `VALID` tests can be approved; invalid tests can be rejected.
+8. Generate sequentially one endpoint per AI request, but continue after a per-endpoint failure.
+9. Return a summary with counts and failures rather than hiding partial success.
+10. Keep Week 8 on `develop`.
+
+### Known problems / risks
+
+- The live run produced no invalid tests, so live invalid retention was not observed; it is covered
+  by the mock REST workflow test and the validator tests.
+- The generate endpoint is synchronous and loops over every endpoint. A full 15-endpoint project
+  will be slow and may hit Gemini rate limits. There is no job queue or progress endpoint yet.
+- `test_generations` still has no project/endpoint association; only `test_cases` has the project FK.
+- Validation checks structure, endpoint allowlist, documented status, body size and duplicates. It
+  does not validate every field against the request schema or judge whether an invented business
+  rule is semantically correct; the experiment measures that later.
+- Duplicate detection compares against `VALID` tests only, so an invalid definition can be retried.
+- The 16 KB body limit is a constant in code, not configuration.
+- Review records only the status; there is no reviewer identity, comment or timestamp.
+- No authentication, pagination, bulk review or asynchronous generation.
+- Integration tests use the development `assistant_db`; running the suite deletes project/test data.
+- `ddl-auto: update` remains the schema strategy.
+
+### Week 8 summary (5 lines)
+
+1. Added a validation engine with required-field, category, endpoint/method, documented-status, size and duplicate checks.
+2. Persisted valid and invalid tests with reasons; review statuses are separate from validation statuses.
+3. Added generate, list and review REST endpoints and a per-project generation summary.
+4. Verified 34 automated tests and a live 2-endpoint → 7-definition Gemini REST chain with one approval.
+5. Work is on `develop`; execution/evaluation and asynchronous generation remain for later weeks.
+
+### Next week (Week 9)
+
+Implement the Execution Engine: convert approved tests into REST Assured calls, enforce the
+sample-api base URL and endpoint allowlist, set timeouts and request limits, reset the sample
+database before each run, and record expected vs actual status, duration and result
+(`PASSED`, `FAILED`, `INVALID`, `ERROR`).

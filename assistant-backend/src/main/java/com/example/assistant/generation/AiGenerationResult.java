@@ -5,6 +5,8 @@ public record AiGenerationResult(
         String promptVersion,
         String method,
         String path,
-        int definitionCount
+        int definitionCount,
+        int validCount,
+        int invalidCount
 ) {
 }

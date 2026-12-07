@@ -23,6 +23,7 @@ import com.example.assistant.analyzer.OpenApiAnalyzer;
 import com.example.assistant.endpoint.ApiEndpointRepository;
 import com.example.assistant.project.Project;
 import com.example.assistant.project.ProjectRepository;
+import com.example.assistant.project.ProjectService;
 import com.example.assistant.testcase.ReviewStatus;
 import com.example.assistant.testcase.TestCase;
 import com.example.assistant.testcase.TestCaseRepository;
@@ -41,6 +42,9 @@ class AiServiceIntegrationTest {
 
     @Autowired
     private ProjectRepository projectRepository;
+
+    @Autowired
+    private ProjectService projectService;
 
     @Autowired
     private ApiEndpointRepository apiEndpointRepository;
@@ -65,7 +69,9 @@ class AiServiceIntegrationTest {
     void generatesAndStoresTestCasesForOneEndpointWithMockProvider() throws IOException {
         Project project = projectRepository.save(
                 new Project("Week 7 mock", "AI service integration", Instant.now()));
-        EndpointInfo endpoint = findEndpoint("POST", "/api/users");
+        String specification = readSpecification();
+        projectService.uploadSpecification(project.getId(), specification);
+        EndpointInfo endpoint = findEndpoint(specification, "POST", "/api/users");
 
         AiGenerationResult result = aiService.generateForEndpoint(project.getId(), endpoint);
 
@@ -73,6 +79,8 @@ class AiServiceIntegrationTest {
         assertEquals("POST", result.method());
         assertEquals("/api/users", result.path());
         assertEquals(1, result.definitionCount());
+        assertEquals(1, result.validCount());
+        assertEquals(0, result.invalidCount());
 
         List<TestCase> cases = testCaseRepository.findAll();
         assertEquals(1, cases.size());
@@ -81,20 +89,24 @@ class AiServiceIntegrationTest {
         assertEquals("POST", testCase.getMethod());
         assertEquals("/api/users", testCase.getEndpoint());
         assertEquals(TestOrigin.CLOUD_AI, testCase.getOrigin());
-        assertEquals(ValidationStatus.PENDING, testCase.getValidationStatus());
+        assertEquals(ValidationStatus.VALID, testCase.getValidationStatus());
+        assertEquals(null, testCase.getValidationReason());
         assertEquals(ReviewStatus.PENDING, testCase.getReviewStatus());
         assertEquals("v1", testCase.getPromptVersion());
         assertNotNull(testCase.getProject());
         assertTrue(testCase.getDefinitionJson().contains("invalid-email"));
     }
 
-    private EndpointInfo findEndpoint(String method, String path) throws IOException {
-        Path specPath = Path.of("..", "docs", "openapi.json").toAbsolutePath().normalize();
-        String specification = Files.readString(specPath, StandardCharsets.UTF_8);
+    private EndpointInfo findEndpoint(String specification, String method, String path) {
         return openApiAnalyzer.analyze(specification).stream()
                 .filter(endpoint -> endpoint.method().equals(method) && endpoint.path().equals(path))
                 .findFirst()
                 .orElseThrow();
+    }
+
+    private static String readSpecification() throws IOException {
+        Path specPath = Path.of("..", "docs", "openapi.json").toAbsolutePath().normalize();
+        return Files.readString(specPath, StandardCharsets.UTF_8);
     }
 
     private void cleanDatabase() {

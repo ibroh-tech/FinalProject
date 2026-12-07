@@ -1,13 +1,13 @@
 # Architecture
 
-Status: **Week 7 baseline**. This document describes the target architecture and clearly marks
+Status: **Week 8 baseline**. This document describes the target architecture and clearly marks
 what exists today. The monorepo, PostgreSQL environment, and both Spring Boot applications exist.
 `sample-api` has 15 documented endpoints, 30 manual tests, and a JaCoCo baseline. The assistant
-backend creates projects, parses OpenAPI specifications, stores endpoints, and generates
-structured test definitions with Gemini: v1 prompt templates, `responseJsonSchema` structured
-output, prompt-version recording, parsed `TestDefinition` objects, and `test_cases` storage.
-The live 4-endpoint run parsed 4/4 responses (100%) and saved 20 definitions. Validation/review
-wiring is Week 8. Weeks 3–7 are on the `develop` branch; `main` contains Weeks 1–2.
+backend creates projects, parses OpenAPI specifications, generates structured test definitions
+with Gemini (v1 prompts and `responseJsonSchema`), validates them against the stored endpoints,
+saves valid and invalid tests with reasons, and supports approve/reject review. The live REST
+chain processed 2 endpoints and saved 7 valid tests. Execution/evaluation is Week 9 onward.
+Weeks 3–8 are on the `develop` branch; `main` contains Weeks 1–2.
 
 ## 1. Purpose
 
@@ -44,10 +44,10 @@ definitions). Java code validates that data and builds the HTTP requests itself.
 | # | Component | Responsibility | Status |
 |---|-----------|----------------|--------|
 | 1 | React dashboard (`assistant-ui`) | Upload spec, generate, review, run, view results | Planned, Week 13 |
-| 2 | Assistant backend | Projects, workflow coordination, REST API | Projects + analyzer, Week 5 |
+| 2 | Assistant backend | Projects, workflow coordination, REST API | Projects + generate/review API, Week 8 |
 | 3 | API Analyzer | Parse OpenAPI into endpoint models (Swagger Parser) | Implemented, Week 5 |
-| 4 | AI Service | Prompt building, provider call, response parsing | Prompting + structured output + AI Service, Week 7; validation Week 8 |
-| 5 | Validation Engine | Schema check, endpoint/method allowlist, sanity checks | Planned, Week 8 |
+| 4 | AI Service | Prompt building, provider call, response parsing | Implemented Week 7 |
+| 5 | Validation Engine | Schema check, endpoint/method allowlist, sanity checks | Implemented Week 8 |
 | 6 | Execution Engine | Build REST Assured calls, run, record results | Planned, Week 9 |
 | 7 | Evaluation Engine | JaCoCo, PIT, defect detection, timings | Planned, Weeks 10–12 |
 | 8 | PostgreSQL | Projects, endpoints, generations, tests, executions, reports | Running; `projects`/`api_endpoints` added Week 5 |
@@ -236,7 +236,7 @@ The schema follows the project documentation:
 | `projects` | Testing projects | Implemented Week 5 |
 | `api_endpoints` | Extracted method, path, parameters, schemas, responses | Implemented Week 5 |
 | `test_generations` | Provider, model name, prompt version, raw response, duration, status | Implemented Weeks 6–7 |
-| `test_cases` | Definition JSON, category, origin (`MANUAL` / `CLOUD_AI` / `LOCAL_AI`), validation and review status | Implemented Week 7 (validation/review pending) |
+| `test_cases` | Definition JSON, category, origin (`MANUAL` / `CLOUD_AI` / `LOCAL_AI`), validation/review status and reason | Implemented Weeks 7–8 |
 | `test_executions` | Expected vs actual status, result, duration, run id | Planned |
 | `evaluation_reports` | Line/branch coverage, mutation score, defects detected, validity rate, times | Planned |
 
@@ -321,10 +321,54 @@ AiService.generateForEndpoint(projectId, endpoint)
   body objects; `responseSchema` rejected `additionalProperties`.
 - `test_generations.prompt_version` is set to `v1` for every attempt.
 - `test_cases` stores the definition JSON, denormalised name/method/endpoint/category, origin
-  `CLOUD_AI`, validation `PENDING`, review `PENDING`, and prompt version `v1`.
-- If parsing fails, the raw generation remains stored and no test cases are written. Week 8 adds
-  schema/allowlist validation and review.
+  `CLOUD_AI`, prompt version `v1`, and the validation/review status.
+- If parsing fails, the raw generation remains stored and no test cases are written.
 - Live verification: 4 endpoints → 4/4 parsed (100%), 20 definitions saved.
+
+### 8.2 Validation and review (Week 8)
+
+```
+POST /api/projects/{id}/generate
+   │
+   ├─ for each stored ApiEndpoint (one Gemini request each)
+   │     PromptTemplate → Gemini → TestDefinitionParser
+   ├─ TestCaseValidator
+   │     required fields / types / category
+   │     method + path allowlist from api_endpoints
+   │     expectedStatus from documented responseStatuses
+   │     request body object + 16 KB limit
+   │     duplicate key over existing VALID tests and current batch
+   └─ TestCaseWriter → test_cases
+         VALID or INVALID + validationReason; review PENDING
+```
+
+Validation rules:
+
+- required fields and types: `testName`, `description`, `method`, `endpoint`, `requestBody`,
+  `expectedStatus`, `category`
+- `category` must be `POSITIVE`, `NEGATIVE`, or `BOUNDARY`
+- method + endpoint must exist in the project's analysed endpoints
+- `expectedStatus` must be documented for that operation
+- `requestBody` must be a JSON object and at most 16 KB
+- duplicates are compared by method, endpoint, expected status and canonical request-body JSON
+  against existing VALID tests and earlier definitions in the same batch
+- invalid and duplicate definitions are stored with `validationStatus=INVALID` and a clear
+  `validationReason`; they are never deleted
+- review can set `APPROVED` or `REJECTED`; only `VALID` tests can be approved, while `REJECTED`
+  is allowed for any test; `PENDING` is not an allowed review decision
+
+REST workflow:
+
+| Method | Path | Result |
+|--------|------|--------|
+| POST | `/api/projects/{id}/generate` | `GenerationSummary` with endpoint/generated/valid/invalid counts and failures |
+| GET | `/api/projects/{id}/tests` | list of `TestCaseResponse` with definition, statuses and reason |
+| PUT | `/api/tests/{id}/review` | updated `TestCaseResponse` |
+
+The generate endpoint processes all stored endpoints sequentially and catches per-endpoint
+failures, so a Gemini error on one endpoint does not discard tests generated for the others.
+The live two-endpoint run generated 7 definitions, all VALID, with no failures; one test was
+approved. Invalid retention and blocked approval are covered by the REST integration test.
 
 ## 9. Trust boundaries and safety rules
 
@@ -333,9 +377,11 @@ AiService.generateForEndpoint(projectId, endpoint)
 | LLM returns executable code | Output is data only; Java builds every request |
 | Hallucinated endpoints | Analyzer allowlist of method + path from the uploaded spec |
 | Invalid/non-JSON model output | Response schema, strict parser, raw generation retained on parse failure |
-| Hallucinated business rules | Prompt forbids invention; structural validation arrives Week 8, semantic accuracy is measured in the experiment |
+| Hallucinated business rules | Prompt forbids invention; structural validation is implemented; semantic accuracy is measured in the experiment |
 | Undocumented status codes | `expectedStatus` must be documented for that operation |
-| Huge or malformed payloads | JSON schema validation, size limits, request timeout |
+| Huge or malformed payloads | JSON object check, 16 KB body limit, request timeout |
+| Duplicate tests | Canonical method/endpoint/status/body key against VALID tests and current batch; duplicates stored INVALID |
+| Unsafe approval | Only VALID tests can be approved; any test can be rejected |
 | Secrets exposure | API key from environment variable only; header-based; `.env` ignored |
 | Rate limits / transient failures | HTTP 429 retried with exponential backoff; every attempt recorded |
 | Silent data loss | Invalid/duplicate definitions persisted with status and reason |
@@ -449,12 +495,28 @@ three times because output varies. Report failures honestly.
 | Prompt version stored in both tables | Makes generated test cases traceable to the exact prompt version. |
 | Live 4-endpoint run | 4/4 responses parsed (100%), 20 definitions saved; meets the ≥90% criterion. |
 
-## 18. Deliberately not implemented yet
+## 18. Week 8 decisions
 
-- Validation engine, duplicate/allowlist checks, review transitions, and generate/list/review REST endpoints (Week 8).
-- Generation-to-test-case linkage and project/endpoint association in `test_generations` (Week 8).
-- Semantic validation of AI-invented business rules (structural validation plus experiment analysis).
+| Decision | Rationale |
+|----------|-----------|
+| Validation after parsing, before persistence | Prevents unsupported or malformed definitions from entering the valid test set. |
+| Store invalid tests with `INVALID` and a reason | Keeps the failure in the evaluation data instead of silently dropping it. |
+| Endpoint/method allowlist from `api_endpoints` | Tests cannot target operations outside the uploaded specification. |
+| Documented-status allowlist | Prevents the model from inventing response codes. |
+| Canonical JSON duplicate key | Catches duplicates even when object property order differs. |
+| Compare duplicates against VALID tests and the current batch | Avoids duplicate valid work while allowing correction of previously invalid tests. |
+| Only VALID tests can be approved | Review cannot move an unsupported test into the executable set. |
+| Sequential generate endpoint with per-endpoint failure list | A single Gemini failure does not discard results from other endpoints. |
+| Separate test-case response with definition JSON | The UI can show the original definition, validation reason and review status. |
+| Live REST chain | 2 endpoints → 7 definitions, all VALID; one approved. |
+
+## 19. Deliberately not implemented yet
+
+- Generation-to-test-case linkage and project/endpoint association in `test_generations`.
+- Semantic validation of AI-invented business rules beyond structural checks; the experiment measures this.
 - Execution and evaluation engines, PIT, and database-backed generated test execution (Weeks 9–12).
+- Asynchronous generation jobs, progress reporting, pagination and bulk review endpoints.
+- Review comments/audit history beyond the status value.
 - React dashboard (Week 13) and local Ollama provider (bonus, only if schedule allows).
 - Project-list endpoint (will be added when the UI needs it).
 - Corporate TLS truststore setup: environment-specific and not part of the application code.
