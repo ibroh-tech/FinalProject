@@ -24,3 +24,11 @@ assistant:
       retry-initial-delay: ${GEMINI_RETRY_INITIAL_DELAY:1s}
       retry-max-delay: ${GEMINI_RETRY_MAX_DELAY:8s}
       request-delay: ${GEMINI_REQUEST_DELAY:1s}
+
+  sample-api:
+    base-url: ${SAMPLE_API_BASE_URL:http://localhost:8080}
+    db-url: ${SAMPLE_API_DB_URL:jdbc:postgresql://localhost:5432/sample_api}
+    db-username: ${POSTGRES_USER:postgres}
+    db-password: ${POSTGRES_PASSWORD:postgres}
+    request-timeout: ${SAMPLE_API_TIMEOUT:10s}
+    max-requests: ${SAMPLE_API_MAX_REQUESTS:100}

@@ -911,3 +911,112 @@ Implement the Execution Engine: convert approved tests into REST Assured calls, 
 sample-api base URL and endpoint allowlist, set timeouts and request limits, reset the sample
 database before each run, and record expected vs actual status, duration and result
 (`PASSED`, `FAILED`, `INVALID`, `ERROR`).
+
+## Week 9 — Execution engine
+
+**Goal:** approved test definitions run as real HTTP tests.
+
+**Dates:** 2026-12-09
+
+**Branch:** `develop` (not merged into `main`; `main` remains at Week 2).
+
+### Tasks from the brief
+
+- [x] Convert approved `test_cases` into REST Assured requests built by Java.
+- [x] Run against the sample API only, using configured base URL, allowlist, timeout and request limit.
+- [x] Record expected vs actual status, duration and result in `test_executions`.
+- [x] Reset the sample API test database before every run.
+- [x] Add `POST /api/projects/{id}/execute`.
+- [x] Add `GET /api/projects/{id}/results`.
+- [x] Approved tests execute end to end; a wrong expectation is FAILED; a timeout is ERROR.
+- [x] Results are repeatable across two runs.
+
+### What was built
+
+| Area | Result |
+|------|--------|
+| Execution service | `ExecutionService` + `ExecutionController` |
+| HTTP client | REST Assured request builder with configured timeout |
+| Configuration | `assistant.sample-api.*` bound to `SampleApiProperties` |
+| Selection | only `reviewStatus=APPROVED` and `validationStatus=VALID` tests |
+| Safety | endpoint/method allowlist re-checked before every request |
+| Reset | `SampleApiDatabaseResetter` truncates sample tables before every run |
+| Persistence | `test_executions` entity/repository with run id, expected/actual status and result |
+| Results | `GET /api/projects/{id}/results` returns all runs |
+| Request limit | configurable `max-requests`; excess approved tests counted as `skipped` |
+| Tests | 2 execution tests + existing 34 = **36 automated tests** |
+
+Execution behaviour:
+
+- `PASSED` — actual HTTP status equals expected status.
+- `FAILED` — actual status differs; the failure may reflect a wrong AI expectation.
+- `INVALID` — stored definition cannot be parsed or endpoint/method is not allowlisted.
+- `ERROR` — timeout, connection failure or other request error; actual status is null.
+- Each run has a UUID; every executed test is stored with `runId`, duration, expected/actual status,
+  result and error message.
+- The sample API database is reset before execution so repeat runs start from the same state.
+- A full 15-endpoint project will take longer; execution is synchronous and capped by
+  `max-requests`.
+
+### Verification record
+
+| Check | Command/result | Result |
+|-------|----------------|--------|
+| Automated tests | `mvn -B -ntp test` in `assistant-backend/` | 36 tests, 0 failures |
+| Execution engine tests | `ExecutionApiTest` | 2 passed |
+| PASS / FAIL / INVALID / ERROR | local stub | all four results observed |
+| Timeout | local slow stub, 300ms timeout | `ERROR` with message |
+| Repeatability | two executions against stub | same counts; 8 execution rows |
+| Live execution | `mvn -Dtest=Week9ExecutionManualCall test` with sample-api running | PASS |
+| Live run 1 | 2 approved tests | 1 PASS, 1 FAIL, 0 INVALID, 0 ERROR |
+| Live run 2 | same 2 tests | 1 PASS, 1 FAIL; identical counts |
+| Wrong expectation | expected 201, actual 400 | `FAILED` |
+| Execution table | `test_executions` | 4 rows across two live runs |
+| Build/package | `mvn clean package -DskipTests` | BUILD SUCCESS |
+
+The live run used a correct `400` expectation for an invalid email and a deliberately wrong
+`201` expectation. The sample API returned `400` both times, so the first passed and the second
+failed. The slow-stub test produced an `ERROR` rather than a crash.
+
+### Decisions made
+
+1. Execute only approved and valid tests; review plus validation are the safety gate.
+2. Re-check the endpoint/method allowlist immediately before execution.
+3. Build every request in Java with REST Assured; never execute LLM-generated code.
+4. Reset the sample API database before every run for repeatability.
+5. Use JDBC truncation rather than adding an admin endpoint to the 15-endpoint sample API.
+6. Keep timeout, base URL and request limit in configuration.
+7. Use a UUID `runId` to group results and preserve history.
+8. Return all execution rows from the results endpoint; filtering/latest-run UI comes later.
+9. Test timeout with a local slow stub because the sample API has no slow endpoint.
+10. Keep Week 9 on `develop`.
+
+### Known problems / risks
+
+- The database reset truncates all sample API tables and destroys local sample data; it is suitable
+  only for the controlled development/test environment.
+- Execution is synchronous; a full 15-endpoint project may take a long time and hit Gemini or HTTP
+  timeouts. There is no queue, progress endpoint or cancellation.
+- A `FAILED` result still needs human judgement: it can be a wrong AI expectation or a real defect.
+- The timeout → ERROR path was verified with a local stub, not against the real sample API.
+- Results are returned for all runs; there is no latest-run filter, pagination or UI yet.
+- Retries of failed tests and defect classification are not implemented.
+- `test_executions` links to `test_cases`, but `test_generations` still has no project/endpoint link.
+- The live execution check covers two tests, not a full generated suite.
+- The sample API must be running; execution tests also require the `sample_api` database for reset.
+- No authentication or request authorization on the assistant API.
+- Test data in the dev database is deleted by the automated suite.
+
+### Week 9 summary (5 lines)
+
+1. Added a REST Assured execution engine for approved, valid tests with allowlist, timeout and request limit.
+2. Added repeatable sample-database reset and `test_executions` storage with run IDs and expected/actual status.
+3. Added execute and results REST endpoints and PASSED/FAILED/INVALID/ERROR classification.
+4. Verified 36 automated tests, timeout → ERROR on a slow stub, and two live runs with repeatable 1 PASS / 1 FAIL results.
+5. Work is on `develop`; coverage, mutation testing, defect detection and evaluation remain for Weeks 10–12.
+
+### Next week (Week 10)
+
+Run the sample API with the JaCoCo agent while approved AI tests execute, parse line and branch
+coverage, compare it with the manual baseline, store results in `evaluation_reports`, expose
+`GET /api/projects/{id}/evaluation`, and add a repeatable coverage script.

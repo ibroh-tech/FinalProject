@@ -1,13 +1,14 @@
 # Architecture
 
-Status: **Week 8 baseline**. This document describes the target architecture and clearly marks
+Status: **Week 9 baseline**. This document describes the target architecture and clearly marks
 what exists today. The monorepo, PostgreSQL environment, and both Spring Boot applications exist.
 `sample-api` has 15 documented endpoints, 30 manual tests, and a JaCoCo baseline. The assistant
-backend creates projects, parses OpenAPI specifications, generates structured test definitions
-with Gemini (v1 prompts and `responseJsonSchema`), validates them against the stored endpoints,
-saves valid and invalid tests with reasons, and supports approve/reject review. The live REST
-chain processed 2 endpoints and saved 7 valid tests. Execution/evaluation is Week 9 onward.
-Weeks 3–8 are on the `develop` branch; `main` contains Weeks 1–2.
+backend creates projects, analyses OpenAPI specifications, generates and validates structured
+test definitions with Gemini, supports approve/reject review, and now executes approved tests
+with REST Assured. Each run resets the sample API database and records status, duration and
+result in `test_executions`. Two live runs produced identical 1 PASS / 1 FAIL results; a slow
+stub verifies timeout → ERROR. Evaluation/coverage is Weeks 10–12. Weeks 3–9 are on the
+`develop` branch; `main` contains Weeks 1–2.
 
 ## 1. Purpose
 
@@ -48,7 +49,7 @@ definitions). Java code validates that data and builds the HTTP requests itself.
 | 3 | API Analyzer | Parse OpenAPI into endpoint models (Swagger Parser) | Implemented, Week 5 |
 | 4 | AI Service | Prompt building, provider call, response parsing | Implemented Week 7 |
 | 5 | Validation Engine | Schema check, endpoint/method allowlist, sanity checks | Implemented Week 8 |
-| 6 | Execution Engine | Build REST Assured calls, run, record results | Planned, Week 9 |
+| 6 | Execution Engine | Build REST Assured calls, run, record results | Implemented Week 9 |
 | 7 | Evaluation Engine | JaCoCo, PIT, defect detection, timings | Planned, Weeks 10–12 |
 | 8 | PostgreSQL | Projects, endpoints, generations, tests, executions, reports | Running; `projects`/`api_endpoints` added Week 5 |
 | 9 | Sample API | 10–15 endpoints used as the system under test | 15 documented endpoints, Weeks 2–4 |
@@ -237,7 +238,7 @@ The schema follows the project documentation:
 | `api_endpoints` | Extracted method, path, parameters, schemas, responses | Implemented Week 5 |
 | `test_generations` | Provider, model name, prompt version, raw response, duration, status | Implemented Weeks 6–7 |
 | `test_cases` | Definition JSON, category, origin (`MANUAL` / `CLOUD_AI` / `LOCAL_AI`), validation/review status and reason | Implemented Weeks 7–8 |
-| `test_executions` | Expected vs actual status, result, duration, run id | Planned |
+| `test_executions` | Expected vs actual status, result, duration, run id | Implemented Week 9 |
 | `evaluation_reports` | Line/branch coverage, mutation score, defects detected, validity rate, times | Planned |
 
 Relations: `users → projects → api_endpoints → test_cases → test_executions → evaluation_reports`.
@@ -370,6 +371,49 @@ failures, so a Gemini error on one endpoint does not discard tests generated for
 The live two-endpoint run generated 7 definitions, all VALID, with no failures; one test was
 approved. Invalid retention and blocked approval are covered by the REST integration test.
 
+### 8.3 Execution engine (Week 9)
+
+```
+POST /api/projects/{id}/execute
+   │
+   ├─ select test_cases where review = APPROVED and validation = VALID
+   ├─ reject if none
+   ├─ reset sample_api database (TRUNCATE ... RESTART IDENTITY CASCADE)
+   ├─ re-check method + path against api_endpoints
+   ├─ build a REST Assured request (Java, not AI code)
+   │     base URL, JSON body, request timeout, request limit
+   ├─ compare actual status with expected status
+   └─ save TestExecution
+         expectedStatus, actualStatus, result, durationMs, errorMessage, runId
+```
+
+Configuration:
+
+| Property | Default | Purpose |
+|----------|---------|---------|
+| `assistant.sample-api.base-url` | `http://localhost:8080` | target sample API |
+| `assistant.sample-api.db-url` | `jdbc:postgresql://localhost:5432/sample_api` | reset database |
+| `assistant.sample-api.request-timeout` | `10s` | connect/read timeout |
+| `assistant.sample-api.max-requests` | `100` | maximum tests per run |
+
+Rules:
+
+- only approved and valid tests execute; pending, rejected or invalid tests are excluded
+- the execution engine never runs LLM-generated code; it builds every HTTP request itself
+- endpoint/method allowlist is re-checked before each request
+- the sample database is reset before every run for repeatability
+- tests beyond `max-requests` are counted as `skipped`
+- `PASSED` means actual status equals expected; `FAILED` means a different status;
+  `INVALID` means the stored definition or allowlist failed; `ERROR` means timeout/network/other
+  request failure
+- `GET /api/projects/{id}/results` returns all execution rows across runs with their `runId`
+
+Live verification: two approved tests (correct 400 expectation and deliberately wrong 201
+expectation) were executed twice. Both runs returned 1 PASS and 1 FAIL, with actual status 400;
+the timeout → ERROR path was verified against a local slow stub with a 300 ms timeout.
+The database reset is destructive for the sample API tables, so it must not target data that
+needs to be retained.
+
 ## 9. Trust boundaries and safety rules
 
 | Risk | Control |
@@ -382,6 +426,8 @@ approved. Invalid retention and blocked approval are covered by the REST integra
 | Huge or malformed payloads | JSON object check, 16 KB body limit, request timeout |
 | Duplicate tests | Canonical method/endpoint/status/body key against VALID tests and current batch; duplicates stored INVALID |
 | Unsafe approval | Only VALID tests can be approved; any test can be rejected |
+| Unsafe execution | Only approved + valid tests; endpoint allowlist; configured base URL; timeout; request limit |
+| Destructive reset | Sample API tables are truncated before every run; documented as dev-only |
 | Secrets exposure | API key from environment variable only; header-based; `.env` ignored |
 | Rate limits / transient failures | HTTP 429 retried with exponential backoff; every attempt recorded |
 | Silent data loss | Invalid/duplicate definitions persisted with status and reason |
@@ -510,13 +556,29 @@ three times because output varies. Report failures honestly.
 | Separate test-case response with definition JSON | The UI can show the original definition, validation reason and review status. |
 | Live REST chain | 2 endpoints → 7 definitions, all VALID; one approved. |
 
-## 19. Deliberately not implemented yet
+## 19. Week 9 decisions
 
+| Decision | Rationale |
+|----------|-----------|
+| Execute only approved + valid tests | Review and validation are the safety gate; pending/rejected/invalid tests never run. |
+| Re-check endpoint/method allowlist at execution | Defends against stale or manually altered test cases. |
+| Build requests in Java with REST Assured | The LLM supplies data only; no generated code is executed. |
+| Truncate sample API tables before every run | Makes data-dependent results repeatable; documented as destructive. |
+| Use JDBC for the reset | The assistant owns the sample DB URL and can reset it without adding an admin endpoint to the sample API. |
+| Configurable timeout and request limit | Protects the assistant from slow or excessive runs. |
+| Store a run UUID and result per execution | Groups runs and supports PASSED/FAILED/INVALID/ERROR reporting. |
+| Return all executions from the results endpoint | Preserves history for repeatability and evaluation; UI filtering comes later. |
+| Timeout test uses a local slow stub | Proves timeout → ERROR without adding a slow endpoint to the 15-endpoint sample API. |
+| Live two-run check | Both runs produced 1 PASS and 1 FAIL, demonstrating repeatability. |
+
+## 20. Deliberately not implemented yet
+
+- Coverage/JaCoCo, PIT, defect detection and evaluation reports (Weeks 10–12).
+- Asynchronous execution jobs, progress, cancellation and a run queue.
+- Automatic retries of failed tests and classification of a failure as a product defect versus a wrong AI expectation.
+- Result filtering, pagination, latest-run-only endpoint and dashboard visualisation.
 - Generation-to-test-case linkage and project/endpoint association in `test_generations`.
 - Semantic validation of AI-invented business rules beyond structural checks; the experiment measures this.
-- Execution and evaluation engines, PIT, and database-backed generated test execution (Weeks 9–12).
-- Asynchronous generation jobs, progress reporting, pagination and bulk review endpoints.
-- Review comments/audit history beyond the status value.
 - React dashboard (Week 13) and local Ollama provider (bonus, only if schedule allows).
 - Project-list endpoint (will be added when the UI needs it).
 - Corporate TLS truststore setup: environment-specific and not part of the application code.

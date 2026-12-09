@@ -4,12 +4,13 @@ Dissertation project by Ibrohim. The assistant reads an OpenAPI specification, a
 (Google Gemini) for structured JSON test definitions, validates them, executes them with
 REST Assured against a sample Spring Boot API, and evaluates the result with JaCoCo and PIT.
 
-**Current status: Week 8 complete on the `develop` branch** — the assistant now generates tests
-for a project through REST, validates every definition, stores valid and invalid tests with
-reasons, lists them, and supports approve/reject review. The live REST chain processed two
-endpoints and saved **7 valid definitions**; one was approved. All **34 automated tests** pass.
-The sample API still has 15 documented endpoints, 30 manual tests, and a 94.24% line / 78.72%
-branch baseline. `main` contains Weeks 1–2; Weeks 3–8 are on `develop`.
+**Current status: Week 9 complete on the `develop` branch** — the assistant now generates,
+validates, reviews and executes approved API tests against the sample API with REST Assured.
+Each run resets the sample database, records expected/actual status and duration, and returns
+PASSED/FAILED/INVALID/ERROR. Two live runs produced identical results: 1 PASS and 1 FAIL. All
+**36 automated tests** pass, including a timeout → ERROR check. The sample API still has 15
+documented endpoints, 30 manual tests, and a 94.24% line / 78.72% branch baseline. `main`
+contains Weeks 1–2; Weeks 3–9 are on `develop`.
 
 ## Repository layout
 
@@ -290,7 +291,7 @@ curl -s -X POST http://localhost:8081/api/projects/1/specification \
 curl -s http://localhost:8081/api/projects/1/endpoints
 ```
 
-Assistant tests (7 analyzer + 4 project API + 7 AI/provider + 5 Week 7 generation/parser + 8 validation + 3 Week 8 REST workflow = 34 automated tests):
+Assistant tests (7 analyzer + 4 project API + 7 AI/provider + 5 Week 7 generation/parser + 8 validation + 3 Week 8 REST workflow + 2 execution = 36 automated tests):
 
 ```powershell
 cd assistant-backend
@@ -444,6 +445,48 @@ Generation is synchronous and loops over every endpoint, so a full 15-endpoint p
 longer and can hit Gemini rate limits. Per-endpoint failures are returned in `failures` and do
 not discard tests generated for other endpoints.
 
+## Execution and results (Week 9)
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| POST | `/api/projects/{id}/execute` | Execute approved valid tests and return a run summary |
+| GET | `/api/projects/{id}/results` | List execution rows for the project across runs |
+
+Execution rules:
+
+- only tests with `reviewStatus=APPROVED` and `validationStatus=VALID` are selected
+- method + endpoint are checked again against the project allowlist before any request
+- the sample API base URL is configuration (`http://localhost:8080` by default)
+- each request has a configurable timeout (10s default)
+- a maximum number of requests per run is enforced (100 default); excess approved tests are
+  reported as `skipped`
+- the sample API database is truncated before every run so data-dependent tests start clean
+- expected vs actual status, duration, error message and result are stored in `test_executions`
+- results are `PASSED`, `FAILED`, `INVALID`, or `ERROR`
+
+Example:
+
+```bash
+curl -s -X POST http://localhost:8081/api/projects/1/execute
+curl -s http://localhost:8081/api/projects/1/results
+```
+
+Live verification (`Week9ExecutionManualCall`) created two approved tests against the real
+sample API: one expected `400` for an invalid email, and one deliberately wrong expectation of
+`201`. Two runs gave identical counts:
+
+```text
+First run:  total=2, passed=1, failed=1, invalid=0, error=0
+Second run: total=2, passed=1, failed=1, invalid=0, error=0
+```
+
+The actual statuses were `400` in both cases, so the correct test passed and the wrong
+expectation failed. The timeout → `ERROR` path is covered by `ExecutionApiTest`, which runs
+against a local slow stub with a 300ms timeout.
+
+Reset is destructive: it truncates the sample API tables (users, products, orders, accounts,
+auth sessions). Do not point the execution engine at a database containing valuable data.
+
 ## Configuration
 
 All settings have local development defaults. Override them with environment variables
@@ -451,8 +494,11 @@ All settings have local development defaults. Override them with environment var
 
 | Variable            | Default                                          | Purpose |
 |---------------------|--------------------------------------------------|---------|
-| `SAMPLE_API_DB_URL` | `jdbc:postgresql://localhost:5432/sample_api`    | sample-api datasource |
+| `SAMPLE_API_DB_URL` | `jdbc:postgresql://localhost:5432/sample_api`    | sample-api datasource / execution reset |
 | `ASSISTANT_DB_URL`  | `jdbc:postgresql://localhost:5432/assistant_db`  | assistant-backend datasource |
+| `SAMPLE_API_BASE_URL` | `http://localhost:8080`                        | base URL used by the execution engine |
+| `SAMPLE_API_TIMEOUT` | `10s`                                          | per-request connect/read timeout |
+| `SAMPLE_API_MAX_REQUESTS` | `100`                                     | maximum tests executed in one run |
 | `POSTGRES_USER`     | `postgres`                                       | database user (also read by Docker Compose) |
 | `POSTGRES_PASSWORD` | `postgres`                                       | database password (also read by Docker Compose) |
 | `POSTGRES_PORT`     | `5432`                                           | host port for PostgreSQL |
@@ -598,6 +644,23 @@ Gemini settings are listed in the AI provider section above. The API key is read
 | Review workflow through REST | Done — one test approved; invalid approval blocked |
 | `mvn test` in assistant-backend | BUILD SUCCESS with 34 automated tests |
 | Branch policy | Week 8 is on `develop`; `main` is unchanged |
+
+### Week 9
+
+| Requirement | Status |
+|-------------|--------|
+| Approved `test_cases` converted to REST Assured requests | Done |
+| Sample API base URL / endpoint allowlist / timeout / request limit | Done — configurable |
+| Expected vs actual status, duration, result stored | Done — `test_executions` |
+| PASSED / FAILED / INVALID / ERROR results | Done — all four tested |
+| Reset sample API database before every run | Done — JDBC truncate |
+| `POST /api/projects/{id}/execute` | Done |
+| `GET /api/projects/{id}/results` | Done |
+| Deliberately wrong expectation shows FAILED | Done — live run |
+| Timeout shows ERROR | Done — slow stub with 300ms timeout |
+| Results repeatable across two runs | Done — identical live counts |
+| `mvn test` in assistant-backend | BUILD SUCCESS with 36 automated tests |
+| Branch policy | Week 9 is on `develop`; `main` is unchanged |
 
 See [`docs/progress.md`](docs/progress.md) for the exact commands and observed output. The
 manual test command is documented above; it is excluded from the normal Maven suite.
