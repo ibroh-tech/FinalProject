@@ -4,13 +4,13 @@ Dissertation project by Ibrohim. The assistant reads an OpenAPI specification, a
 (Google Gemini) for structured JSON test definitions, validates them, executes them with
 REST Assured against a sample Spring Boot API, and evaluates the result with JaCoCo and PIT.
 
-**Current status: Week 9 complete on the `develop` branch** — the assistant now generates,
-validates, reviews and executes approved API tests against the sample API with REST Assured.
-Each run resets the sample database, records expected/actual status and duration, and returns
-PASSED/FAILED/INVALID/ERROR. Two live runs produced identical results: 1 PASS and 1 FAIL. All
-**36 automated tests** pass, including a timeout → ERROR check. The sample API still has 15
-documented endpoints, 30 manual tests, and a 94.24% line / 78.72% branch baseline. `main`
-contains Weeks 1–2; Weeks 3–9 are on `develop`.
+**Current status: Week 10 complete on the `develop` branch** — the repeatable coverage script
+runs the manual sample-api suite and the approved Gemini suite, extracts line/branch coverage
+per class and overall with JaCoCo, stores both reports in `evaluation_reports`, and writes
+`docs/results/coverage.md`. Current results: manual **94.24% line / 78.72% branch**, Gemini
+**31.70% line / 6.38% branch**. All **38 automated tests** pass. The sample API still has 15
+documented endpoints and a 30-test manual baseline. `main` contains Weeks 1–2; Weeks 3–10 are
+on `develop`.
 
 ## Repository layout
 
@@ -291,7 +291,7 @@ curl -s -X POST http://localhost:8081/api/projects/1/specification \
 curl -s http://localhost:8081/api/projects/1/endpoints
 ```
 
-Assistant tests (7 analyzer + 4 project API + 7 AI/provider + 5 Week 7 generation/parser + 8 validation + 3 Week 8 REST workflow + 2 execution = 36 automated tests):
+Assistant tests (7 analyzer + 4 project API + 7 AI/provider + 5 Week 7 generation/parser + 8 validation + 3 Week 8 REST workflow + 2 execution + 2 evaluation = 38 automated tests):
 
 ```powershell
 cd assistant-backend
@@ -487,6 +487,59 @@ against a local slow stub with a 300ms timeout.
 Reset is destructive: it truncates the sample API tables (users, products, orders, accounts,
 auth sessions). Do not point the execution engine at a database containing valuable data.
 
+## Coverage measurement (Week 10)
+
+`scripts/run-coverage.sh` is the repeatable command:
+
+```bash
+PROJECT_ID=<project-id> ./scripts/run-coverage.sh
+```
+
+It requires a project with approved VALID tests. It:
+
+1. starts PostgreSQL and builds the assistant;
+2. runs the 30-test manual suite with `mvn clean verify`;
+3. starts `sample-api` with the JaCoCo agent in TCP-server mode;
+4. executes the approved AI suite through `POST /api/projects/{id}/execute`;
+5. dumps the agent data with the JaCoCo CLI and generates HTML/XML/CSV reports;
+6. stores both reports through `POST /api/projects/{id}/evaluation`;
+7. reads them back from `GET /api/projects/{id}/evaluation`;
+8. writes `docs/results/coverage.md` with overall and per-class comparisons.
+
+Current results:
+
+| Suite | Line coverage | Branch coverage |
+|-------|--------------:|----------------:|
+| Manual JUnit + REST Assured (30 tests) | **94.24%** | **78.72%** |
+| Gemini AI suite (4 approved tests) | **31.70%** | **6.38%** |
+
+The AI suite used here covered the product endpoints; the users endpoint generation hit a
+transient Gemini 503, so this is a partial suite rather than the full 15-endpoint experiment.
+The difference is reported honestly rather than hidden; Week 12 expands the experiment.
+
+Evaluation API:
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| POST | `/api/projects/{id}/evaluation` | Store/replace a coverage report for an approach |
+| GET | `/api/projects/{id}/evaluation` | Read stored manual and AI reports |
+
+Reports are stored in `evaluation_reports` with approach, covered/missed lines, covered/missed
+branches, percentages and timestamp. A new report for the same project and approach replaces
+the previous one, so the endpoint reflects the current run.
+
+Generated reports:
+
+- `docs/results/coverage.md`
+- `docs/results/execution.json`
+- `docs/results/evaluation.json`
+- `sample-api/target/site/jacoco/index.html` (manual)
+- `sample-api/target/site/jacoco-ai/index.html` (AI)
+
+The script must start `sample-api` itself, so ports 8080 (sample API), 8081 (assistant) and 6300
+(JaCoCo agent) must be free. The sample API database is reset by the execution engine; this is
+destructive to local sample data.
+
 ## Configuration
 
 All settings have local development defaults. Override them with environment variables
@@ -515,6 +568,7 @@ Gemini settings are listed in the AI provider section above. The API key is read
 - [`docs/sample-api-rules.md`](docs/sample-api-rules.md) — all 15 endpoints, validation rules, error format, business rules.
 - [`docs/openapi.json`](docs/openapi.json) — generated OpenAPI 3 specification.
 - [`docs/baseline.md`](docs/baseline.md) — 30-test manual baseline and JaCoCo coverage.
+- [`docs/results/coverage.md`](docs/results/coverage.md) — Week 10 manual vs Gemini coverage comparison.
 - [`docs/literature.md`](docs/literature.md) — notes on five LLM test-generation papers.
 - [`docs/progress.md`](docs/progress.md) — weekly progress log and verification records.
 
@@ -662,5 +716,20 @@ Gemini settings are listed in the AI provider section above. The API key is read
 | `mvn test` in assistant-backend | BUILD SUCCESS with 36 automated tests |
 | Branch policy | Week 9 is on `develop`; `main` is unchanged |
 
-See [`docs/progress.md`](docs/progress.md) for the exact commands and observed output. The
-manual test command is documented above; it is excluded from the normal Maven suite.
+### Week 10
+
+| Requirement | Status |
+|-------------|--------|
+| JaCoCo agent attached while AI tests execute | Done — TCP-server agent + CLI dump |
+| Extract line/branch coverage per class and overall | Done — `docs/results/coverage.md` |
+| Compare with manual baseline | Done — manual 94.24%/78.72%; AI 31.70%/6.38% |
+| Store results in `evaluation_reports` | Done — 2 reports for project 91 |
+| `GET /api/projects/{id}/evaluation` | Done — returns manual and AI reports |
+| `scripts/run-coverage.sh` | Done — one command runs both suites |
+| Coverage numbers saved to `docs/results/coverage.md` | Done |
+| `mvn test` in assistant-backend | BUILD SUCCESS with 38 automated tests |
+| Branch policy | Week 10 is on `develop`; `main` is unchanged |
+
+See [`docs/progress.md`](docs/progress.md) for the exact commands and observed output. The AI
+suite was partial because one endpoint generation hit a transient Gemini 503; this is recorded
+as a limitation rather than hidden.

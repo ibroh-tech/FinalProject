@@ -1,14 +1,15 @@
 # Architecture
 
-Status: **Week 9 baseline**. This document describes the target architecture and clearly marks
+Status: **Week 10 baseline**. This document describes the target architecture and clearly marks
 what exists today. The monorepo, PostgreSQL environment, and both Spring Boot applications exist.
 `sample-api` has 15 documented endpoints, 30 manual tests, and a JaCoCo baseline. The assistant
-backend creates projects, analyses OpenAPI specifications, generates and validates structured
-test definitions with Gemini, supports approve/reject review, and now executes approved tests
-with REST Assured. Each run resets the sample API database and records status, duration and
-result in `test_executions`. Two live runs produced identical 1 PASS / 1 FAIL results; a slow
-stub verifies timeout → ERROR. Evaluation/coverage is Weeks 10–12. Weeks 3–9 are on the
-`develop` branch; `main` contains Weeks 1–2.
+backend creates projects, analyses OpenAPI specifications, generates/validates structured test
+definitions with Gemini, supports review, and executes approved tests with REST Assured while
+recording `test_executions`. Week 10 adds a repeatable JaCoCo coverage pipeline: manual
+**94.24% line / 78.72% branch**, current Gemini suite **31.70% line / 6.38% branch**, stored in
+`evaluation_reports` and `docs/results/coverage.md`. The Gemini suite is partial because one
+endpoint generation hit a 503. PIT and the full experiment remain for Weeks 11–12. Weeks 3–10
+are on the `develop` branch; `main` contains Weeks 1–2.
 
 ## 1. Purpose
 
@@ -50,7 +51,7 @@ definitions). Java code validates that data and builds the HTTP requests itself.
 | 4 | AI Service | Prompt building, provider call, response parsing | Implemented Week 7 |
 | 5 | Validation Engine | Schema check, endpoint/method allowlist, sanity checks | Implemented Week 8 |
 | 6 | Execution Engine | Build REST Assured calls, run, record results | Implemented Week 9 |
-| 7 | Evaluation Engine | JaCoCo, PIT, defect detection, timings | Planned, Weeks 10–12 |
+| 7 | Evaluation Engine | JaCoCo, PIT, defect detection, timings | Coverage implemented Week 10; PIT/defects Weeks 11–12 |
 | 8 | PostgreSQL | Projects, endpoints, generations, tests, executions, reports | Running; `projects`/`api_endpoints` added Week 5 |
 | 9 | Sample API | 10–15 endpoints used as the system under test | 15 documented endpoints, Weeks 2–4 |
 
@@ -239,7 +240,7 @@ The schema follows the project documentation:
 | `test_generations` | Provider, model name, prompt version, raw response, duration, status | Implemented Weeks 6–7 |
 | `test_cases` | Definition JSON, category, origin (`MANUAL` / `CLOUD_AI` / `LOCAL_AI`), validation/review status and reason | Implemented Weeks 7–8 |
 | `test_executions` | Expected vs actual status, result, duration, run id | Implemented Week 9 |
-| `evaluation_reports` | Line/branch coverage, mutation score, defects detected, validity rate, times | Planned |
+| `evaluation_reports` | Line/branch coverage, mutation score, defects detected, validity rate, times | Coverage implemented Week 10; PIT/defects later |
 
 Relations: `users → projects → api_endpoints → test_cases → test_executions → evaluation_reports`.
 
@@ -414,6 +415,46 @@ the timeout → ERROR path was verified against a local slow stub with a 300 ms 
 The database reset is destructive for the sample API tables, so it must not target data that
 needs to be retained.
 
+### 8.4 Coverage measurement (Week 10)
+
+`scripts/run-coverage.sh` is the repeatable pipeline:
+
+```
+manual suite:  mvn clean verify
+               └─ target/site/jacoco/jacoco.xml
+AI suite:      sample-api + JaCoCo agent (output=tcpserver)
+               └─ POST /api/projects/{id}/execute
+               └─ jacococli dump
+               └─ jacococli report → HTML/XML/CSV
+both:          POST /api/projects/{id}/evaluation
+               GET  /api/projects/{id}/evaluation
+               docs/results/coverage.md
+```
+
+Why TCP-server mode: the sample API is stopped after the AI run, and a normal agent shutdown
+hook did not fire reliably on Windows when the process was killed. The script dumps coverage
+explicitly while the agent is still running.
+
+`evaluation_reports` stores approach, covered/missed lines, covered/missed branches, percentages
+and timestamp. A new report for the same project and approach replaces the previous one; GET
+returns the current manual and AI reports. The script also writes overall and per-class tables
+to `docs/results/coverage.md`.
+
+Current comparison:
+
+| Suite | Line | Branch |
+|-------|-----:|-------:|
+| Manual (30 tests) | 94.24% | 78.72% |
+| Gemini (4 approved product tests) | 31.70% | 6.38% |
+
+The AI suite is partial: one endpoint generation hit a transient Gemini 503, so the users
+endpoint was not included. This is documented as a limitation rather than treated as a valid
+full-suite comparison. The manual result matches the Week 4 baseline.
+
+Prerequisites: project with approved VALID tests, Docker/PostgreSQL, ports 8080/8081/6300 free,
+and a clean sample API database state. The execution engine resets the sample database, so the
+script is for the controlled test environment only.
+
 ## 9. Trust boundaries and safety rules
 
 | Risk | Control |
@@ -571,12 +612,28 @@ three times because output varies. Report failures honestly.
 | Timeout test uses a local slow stub | Proves timeout → ERROR without adding a slow endpoint to the 15-endpoint sample API. |
 | Live two-run check | Both runs produced 1 PASS and 1 FAIL, demonstrating repeatability. |
 
-## 20. Deliberately not implemented yet
+## 20. Week 10 decisions
 
-- Coverage/JaCoCo, PIT, defect detection and evaluation reports (Weeks 10–12).
-- Asynchronous execution jobs, progress, cancellation and a run queue.
+| Decision | Rationale |
+|----------|-----------|
+| Measure manual coverage through the existing Maven JaCoCo setup | Reuses the verified 30-test baseline instead of duplicating it. |
+| Measure AI coverage with a separate JaCoCo agent | Keeps coverage collection independent of the manual test lifecycle. |
+| Run the agent in TCP-server mode and dump explicitly | A Windows process kill did not reliably run the agent shutdown hook; explicit dump produced valid `.exec` data. |
+| Store line and branch coverage per approach | Supports direct manual versus AI comparison in `evaluation_reports`. |
+| Replace the previous report for the same project/approach | Avoids stale duplicate reports after a failed or repeated run. |
+| Generate overall and per-class tables | Shows where the AI suite misses coverage, not just one headline number. |
+| Keep the partial AI suite result | The users endpoint hit a transient 503; reporting only the successful product suite would overstate the result. |
+| Script accepts a project ID | Generation is a separate step; coverage measures an approved suite rather than mixing concerns. |
+| Require ports 8080/8081/6300 to be free | The script starts/stops the apps and agent deterministically. |
+| Current result | Manual 94.24%/78.72%; AI 31.70%/6.38% (4 product tests). |
+
+## 21. Deliberately not implemented yet
+
+- PIT mutation testing, injected defects and the full manual-vs-AI evaluation experiment (Weeks 11–12).
+- A complete 15-endpoint AI suite and repeated AI generation runs; the current AI suite is partial.
+- Asynchronous execution/generation jobs, progress, cancellation and a run queue.
 - Automatic retries of failed tests and classification of a failure as a product defect versus a wrong AI expectation.
-- Result filtering, pagination, latest-run-only endpoint and dashboard visualisation.
+- Result filtering, pagination, latest-run-only endpoints and dashboard visualisation.
 - Generation-to-test-case linkage and project/endpoint association in `test_generations`.
 - Semantic validation of AI-invented business rules beyond structural checks; the experiment measures this.
 - React dashboard (Week 13) and local Ollama provider (bonus, only if schedule allows).

@@ -1020,3 +1020,112 @@ failed. The slow-stub test produced an `ERROR` rather than a crash.
 Run the sample API with the JaCoCo agent while approved AI tests execute, parse line and branch
 coverage, compare it with the manual baseline, store results in `evaluation_reports`, expose
 `GET /api/projects/{id}/evaluation`, and add a repeatable coverage script.
+
+## Week 10 — Coverage measurement
+
+**Goal:** compare coverage of the manual and AI suites.
+
+**Dates:** 2026-12-10
+
+**Branch:** `develop` (not merged into `main`; `main` remains at Week 2).
+
+### Tasks from the brief
+
+- [x] Run sample-api with the JaCoCo agent while AI-generated tests execute.
+- [x] Read the `.exec` data and extract line/branch coverage per class and overall.
+- [x] Compare against the Week 4 manual baseline.
+- [x] Store results in `evaluation_reports`.
+- [x] Expose `GET /api/projects/{id}/evaluation`.
+- [x] Add `scripts/run-coverage.sh` for a repeatable run.
+- [x] One command produces manual and Gemini coverage; both are stored and saved to `docs/results/coverage.md`.
+
+### What was built
+
+| Area | Result |
+|------|--------|
+| Evaluation entity | `EvaluationReport` + repository |
+| Evaluation API | `POST`/`GET /api/projects/{id}/evaluation` |
+| Reports | approach, line/branch covered+missed, percentages, timestamp |
+| Replacement | a new report replaces the previous report for the same project/approach |
+| Script | `scripts/run-coverage.sh` orchestrates both suites |
+| Manual coverage | existing `mvn clean verify` JaCoCo report |
+| AI coverage | external JaCoCo agent in TCP-server mode + `jacococli dump/report` |
+| Reports written | `docs/results/coverage.md`, `execution.json`, `evaluation.json` |
+| Tests | 2 evaluation API tests + existing 36 = **38 automated tests** |
+
+Coverage workflow:
+
+1. `./scripts/run-coverage.sh <projectId>` starts PostgreSQL and the assistant.
+2. Runs `mvn clean verify` in `sample-api` and parses `target/site/jacoco/jacoco.xml`.
+3. Starts `sample-api` with the JaCoCo agent (`output=tcpserver`, port 6300).
+4. Calls `POST /api/projects/{id}/execute` for the approved AI suite.
+5. Dumps coverage with `jacococli dump`, stops the app, and generates HTML/XML/CSV.
+6. Posts both coverage reports to `/evaluation`.
+7. Reads them back and writes `docs/results/coverage.md` with overall and per-class tables.
+
+Why TCP-server mode: a forced Windows process stop did not reliably run the JaCoCo shutdown
+hook, so the first AI `.exec` file was empty. The script now dumps coverage explicitly before
+stopping the sample API.
+
+### Verification record
+
+| Check | Command/result | Result |
+|-------|----------------|--------|
+| Automated tests | `mvn -B -ntp test` in `assistant-backend/` | 38 tests, 0 failures |
+| Evaluation API tests | `EvaluationApiTest` | 2 passed |
+| Manual coverage | `mvn clean verify` in `sample-api` | **94.24% line / 78.72% branch** |
+| AI coverage | script, JaCoCo agent + CLI | **31.70% line / 6.38% branch** |
+| AI suite | 4 approved product tests | 4/4 passed |
+| Stored reports | `evaluation_reports` | 2 rows: MANUAL 94.24/78.72, CLOUD_AI 31.70/6.38 |
+| Evaluation endpoint | `GET /api/projects/91/evaluation` | returned both reports |
+| Per-class data | `docs/results/coverage.md` | complete class comparison |
+| HTML reports | sample-api target | manual and AI reports generated |
+| One-command script | `PROJECT_ID=91 ./scripts/run-coverage.sh` | PASS |
+
+The manual result matches the Week 4 baseline (94.24/78.72). The AI suite is **partial**: the
+user endpoint generation hit a transient Gemini 503, so only the product endpoint suite (4
+approved tests) was measured. The result is reported as partial rather than presented as a full
+15-endpoint comparison.
+
+### Decisions made
+
+1. Reuse the existing Maven JaCoCo setup for the manual suite instead of duplicating it.
+2. Attach a separate JaCoCo agent to the running sample API for the AI suite.
+3. Use TCP-server mode plus explicit CLI dump to avoid unreliable process-shutdown behaviour.
+4. Store one current report per project and approach; a new run replaces the old one.
+5. Store both overall and per-class coverage to show where AI coverage is missing.
+6. Keep the partial AI result and document the 503 rather than hiding it.
+7. Accept a project ID so coverage measurement is separate from generation.
+8. Require ports 8080, 8081 and 6300 to be free, and reset the sample database for repeatability.
+9. Keep Week 10 on `develop`.
+
+### Known problems / risks
+
+- The AI suite is partial (4 product tests) because one Gemini request returned 503; the users
+  endpoint was not included. A rerun or Week 12 experiment is needed for a fair full comparison.
+- The AI coverage is much lower than manual coverage; this is expected for a small partial suite
+  and is not yet a general conclusion about AI test quality.
+- The script requires a project with approved VALID tests; it does not generate or approve them.
+- The script starts and stops both applications; ports 8080/8081/6300 must be free.
+- The execution engine resets the sample API database, so the script is destructive to local data.
+- The assistant test suite deletes project/test/evaluation data in `assistant_db`; running it after
+  the coverage run removes the stored reports and project 91. Rerun the coverage script afterwards.
+- `evaluation_reports` currently stores coverage only; mutation score, defects and validity are
+  later columns/work.
+- The provider retry policy handles 429 but not 503; the 503 was recorded as a generation failure.
+- JaCoCo agent TCP dump is an environment-specific workaround, not part of the application code.
+- The results are for one project and one model (`gemini-3.5-flash-lite`).
+
+### Week 10 summary (5 lines)
+
+1. Added `evaluation_reports`, evaluation REST endpoints, and a repeatable JaCoCo coverage script.
+2. Measured the manual baseline at 94.24% line / 78.72% branch and the partial Gemini suite at 31.70% / 6.38%.
+3. Stored both reports in PostgreSQL and wrote overall/per-class results to `docs/results/coverage.md`.
+4. Verified 38 automated tests and a single-command script that starts/stops both apps and dumps coverage.
+5. Work is on `develop`; the AI suite is partial due a 503, and PIT/defects/full experiment remain for Weeks 11–12.
+
+### Next week (Week 11)
+
+Configure PIT on a small set of service/validation classes, define 5–8 controlled defects,
+build a script that applies one defect at a time and records whether the suite detects it,
+and document the defect set in `docs/defects.md`.
