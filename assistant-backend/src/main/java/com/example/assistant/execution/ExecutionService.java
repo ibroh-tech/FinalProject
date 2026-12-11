@@ -156,28 +156,30 @@ public class ExecutionService {
                 ? null
                 : objectMapper.writeValueAsString(definition.requestBody());
         boolean hasBody = body != null && !body.isBlank() && !body.equals("{}");
+        // Test definitions carry no path-parameter values; use 1 as the controlled sample ID.
+        String executableEndpoint = endpoint.replaceAll("\\{[^}/]+}", "1");
 
         return switch (method) {
-            case "GET" -> request.get(endpoint);
+            case "GET" -> request.get(executableEndpoint);
             case "POST" -> {
                 if (hasBody) {
                     request.body(body);
                 }
-                yield request.post(endpoint);
+                yield request.post(executableEndpoint);
             }
             case "PUT" -> {
                 if (hasBody) {
                     request.body(body);
                 }
-                yield request.put(endpoint);
+                yield request.put(executableEndpoint);
             }
             case "PATCH" -> {
                 if (hasBody) {
                     request.body(body);
                 }
-                yield request.patch(endpoint);
+                yield request.patch(executableEndpoint);
             }
-            case "DELETE" -> request.delete(endpoint);
+            case "DELETE" -> request.delete(executableEndpoint);
             default -> throw new IllegalArgumentException("Unsupported HTTP method: " + method);
         };
     }

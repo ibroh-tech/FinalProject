@@ -1,14 +1,15 @@
 # Architecture
 
-Status: **Week 11 baseline**. This document describes the target architecture and clearly marks
+Status: **Week 12 baseline**. This document describes the target architecture and clearly marks
 what exists today. The monorepo, PostgreSQL environment, and both Spring Boot applications exist.
 `sample-api` has 15 documented endpoints, 30 manual tests, and a JaCoCo baseline. The assistant
 backend creates projects, analyses OpenAPI specifications, generates/validates structured test
 definitions with Gemini, supports review, and executes approved tests with REST Assured while
-recording `test_executions`. Week 10 added a JaCoCo coverage pipeline; Week 11 adds PIT mutation
+recording `test_executions`. Week 10 added a JaCoCo coverage pipeline; Week 11 added PIT mutation
 testing for three service classes (43/48 killed, 89.58%, test strength 96%) and six controlled
-defect patches, all detected by the manual suite. The full experiment and report integration
-remain for Week 12. Weeks 3–11 are on the `develop` branch; `main` contains Weeks 1–2.
+defect patches, all detected by the manual suite. Week 12 adds a repeatable full experiment
+runner with three Gemini runs, coverage and defect comparison, and CSV evidence. Report/dashboard
+integration remains for Week 13. Weeks 3–12 are on the `develop` branch; `main` contains Weeks 1–2.
 
 ## 1. Purpose
 
@@ -50,7 +51,7 @@ definitions). Java code validates that data and builds the HTTP requests itself.
 | 4 | AI Service | Prompt building, provider call, response parsing | Implemented Week 7 |
 | 5 | Validation Engine | Schema check, endpoint/method allowlist, sanity checks | Implemented Week 8 |
 | 6 | Execution Engine | Build REST Assured calls, run, record results | Implemented Week 9 |
-| 7 | Evaluation Engine | JaCoCo, PIT, defect detection, timings | Coverage + PIT + defects, Week 11; full experiment Week 12 |
+| 7 | Evaluation Engine | JaCoCo, PIT, defect detection, timings | Coverage + PIT + defects; full experiment Week 12 |
 | 8 | PostgreSQL | Projects, endpoints, generations, tests, executions, reports | Running; `projects`/`api_endpoints` added Week 5 |
 | 9 | Sample API | 10–15 endpoints used as the system under test | 15 documented endpoints, Weeks 2–4 |
 
@@ -282,8 +283,10 @@ Behaviour:
   `assistant.ai.gemini.*` in `application.yml`; the key is `${GEMINI_API_KEY:}`.
 - `RestClient` with connect/read timeouts; no API key in URLs or logs; `GeminiProperties.toString`
   redacts the key.
-- HTTP 429 is retried with exponential backoff, capped by `retry-max-delay`. Every attempt is
+- HTTP 429 is retried with exponential backoff, capped by `retry-max-delay`; every attempt is
   saved in `test_generations` with status `RATE_LIMITED`.
+- Transient HTTP 5xx responses are retried with the same backoff; attempts are saved with status
+  `ERROR`, and a recovered call ends with a later `SUCCESS` row.
 - Other HTTP errors, network errors, empty/invalid responses, and missing text are saved with
   status `ERROR` and surface as `AiProviderException`.
 - Successful attempts are saved with status `SUCCESS`; the response text is returned.
@@ -495,8 +498,53 @@ cancellation, stock check, invalid status transition). The table is in
 Defects are never committed as application code.
 
 Limitations: PIT covers only three service classes, the mutation result is for the selected
-manual tests (not the AI suite), and mutation/defect metrics are documented but not yet stored in
-`evaluation_reports`. Those integrations belong to the Week 12 experiment.
+manual tests (not the AI suite), and mutation/defect metrics are recorded in the Week 12 CSV
+rather than `evaluation_reports`, which still stores coverage only.
+
+### 8.6 Full experiment runner (Week 12)
+
+`scripts/run-experiment.py` orchestrates the whole comparison rather than relying on separate
+manual commands:
+
+```
+Approach A (manual)
+  mvn clean verify             → 30 tests, JaCoCo XML
+  PIT mutation profile         → mutation score
+  scripts/run-defects.sh       → six controlled defects
+
+Approach B (Gemini, 3 runs)
+  create project + upload full docs/openapi.json
+  POST /generate               → raw definitions, failures and timings
+  classify VALID / duplicate / unsupported / schema-invalid
+  auto-approve VALID rows      → experiment-only review policy
+  start sample-api + JaCoCo agent
+  POST /execute                → passed/failed/error + line/branch coverage
+  for each defect patch:
+    git apply → mvn package → POST /execute → compare failing test IDs
+    git apply -R → clean rebuild
+  write row to docs/results/experiment.csv
+```
+
+The runner writes one row per approach and run. It records model name and prompt version,
+generation/execution/development seconds, schema-valid/unsupported/duplicate counts, execution
+results, coverage, mutation (manual only), defect count and failed generation endpoints. Failed
+generations are retained as data rather than dropped. Per-defect detail is written incrementally
+to `docs/results/experiment-defects.csv`.
+
+Two execution details matter for interpretation:
+
+- Gemini transient 5xx responses are retried, so a run can recover instead of losing an endpoint.
+- Test definitions contain endpoint templates, not path-parameter values. The execution engine
+  substitutes `1` for path placeholders (for example `/api/users/{id}` becomes `/api/users/1`).
+  This gives every generated test a deterministic request while keeping the spec allowlist on the
+  original template.
+
+The experiment uses full 15-endpoint generation and auto-approval only for the experiment; the
+normal workflow still requires manual review. Mutation is not measured for the AI suite because
+the generated tests are HTTP-level definitions, not JUnit targets for PIT.
+
+Result: manual 94.24% line / 78.72% branch, 89.58% mutation and 6/6 defects; Gemini averaged
+58.12% line / 16.06% branch and 1/6 defects across three runs.
 
 ## 9. Trust boundaries and safety rules
 
@@ -513,7 +561,7 @@ manual tests (not the AI suite), and mutation/defect metrics are documented but 
 | Unsafe execution | Only approved + valid tests; endpoint allowlist; configured base URL; timeout; request limit |
 | Destructive reset | Sample API tables are truncated before every run; documented as dev-only |
 | Secrets exposure | API key from environment variable only; header-based; `.env` ignored |
-| Rate limits / transient failures | HTTP 429 retried with exponential backoff; every attempt recorded |
+| Rate limits / transient failures | HTTP 429 and 5xx retried with exponential backoff; every attempt recorded |
 | Silent data loss | Invalid/duplicate definitions persisted with status and reason |
 | Unrepeatable runs | Database reset before execution; raw generations stored; 3+ runs |
 | Password leakage | Passwords stored only as BCrypt hashes and never returned by any endpoint |
@@ -523,13 +571,17 @@ manual tests (not the AI suite), and mutation/defect metrics are documented but 
 A failed test is not automatically a product defect: it may be a wrong AI expectation.
 Results are classified as `PASSED`, `FAILED` (needs review), `INVALID`, or `ERROR`.
 
-## 10. Evaluation design (planned)
+## 10. Evaluation design (implemented Week 12)
 
-Compare A manual tests, B Gemini-generated tests, and optionally C local-model tests and
-D AI tests after human review, all on the same sample API, database state, and injected
-defects. Metrics: JaCoCo line/branch coverage, PIT mutation score, defects detected out of
-5–8 injected defects, test validity, and development time. Repeat AI generation at least
-three times because output varies. Report failures honestly.
+Compare A manual tests and B Gemini-generated tests on the same sample API, database state and
+six injected defects. Metrics: JaCoCo line/branch coverage, PIT mutation score (manual only),
+defects detected, test validity, failed generations, and generation/execution/development time.
+Gemini generation was repeated three times because output varies. The optional local Ollama
+approach (C) was not implemented because the cloud comparison already met the brief and the
+schedule did not require it.
+
+The raw result is `docs/results/experiment.csv`; the narrative summary and limitations are in
+`docs/results/experiment.md`; per-defect detail is in `docs/results/experiment-defects.csv`.
 
 ## 11. Week 1 decisions
 
@@ -668,7 +720,7 @@ three times because output varies. Report failures honestly.
 | Keep the partial AI suite result | The users endpoint hit a transient 503; reporting only the successful product suite would overstate the result. |
 | Script accepts a project ID | Generation is a separate step; coverage measures an approved suite rather than mixing concerns. |
 | Require ports 8080/8081/6300 to be free | The script starts/stops the apps and agent deterministically. |
-| Current result | Manual 94.24%/78.72%; AI 31.70%/6.38% (4 product tests). |
+| Current result | Week 10 partial: AI 31.70%/6.38% (4 product tests); Week 12 full experiment: Gemini average 58.12%/16.06%. |
 
 ## 21. Week 11 decisions
 
@@ -682,13 +734,28 @@ three times because output varies. Report failures honestly.
 | Apply/revert with `git apply` in a script | Reproducible, auditable and leaves the source clean. |
 | Require a clean source tree and healthy DB | Prevents a failed run from being mistaken for a detected defect. |
 | Document PIT and defect results in `docs/results/` | Makes the evidence visible without storing misleading summary data. |
-| Do not store mutation/defect metrics in `evaluation_reports` yet | Those need the full experiment schema in Week 12. |
+| Record experiment metrics in CSV; keep `evaluation_reports` coverage-only | The Week 12 runner needs per-run detail that the current report schema does not model. |
 
-## 22. Deliberately not implemented yet
+## 22. Week 12 decisions
 
-- The full manual-vs-AI experiment and report integration (Week 12).
-- Storing mutation score and defect-detection results in `evaluation_reports`.
-- A complete 15-endpoint AI suite and repeated AI generation runs; the current AI suite is partial.
+| Decision | Rationale |
+|----------|-----------|
+| Automate the experiment in Python | JSON, CSV, process control and XML parsing are clearer than a large shell script. |
+| Run the full 15-endpoint specification three times | Meets the repeated-generation requirement and exposes transient provider failures. |
+| Auto-approve VALID tests in the experiment | Removes reviewer variance and makes repeated runs comparable; the normal workflow still requires review. |
+| Keep failed generations in the CSV | The brief asks for failed generations; hiding them would bias the validity result. |
+| Retry 5xx as well as 429 | A transient Gemini 503 was already observed; retrying recovered the endpoint where possible. |
+| Substitute `1` for path placeholders | Test definitions have no path-parameter values; this keeps requests executable and deterministic. |
+| Rebuild and restart the sample API per defect | A source patch must be compiled before its effect can be measured. |
+| Compare failing test IDs before/after a patch | More precise than treating any failure as detection when the AI suite already has baseline failures. |
+| Leave AI mutation score as `NA` | PIT mutates Java classes and needs JUnit tests, not HTTP definitions. |
+| Write defect detail incrementally | A long run can be interrupted without losing already measured defect results. |
+
+## 23. Deliberately not implemented yet
+
+- Dashboard/report integration of the experiment metrics (Week 13).
+- Storing mutation score and defect-detection results in `evaluation_reports`; the experiment
+  currently records them in CSV.
 - Mutation testing for the AI suite.
 - Asynchronous execution/generation jobs, progress, cancellation and a run queue.
 - Automatic retries of failed tests and classification of a failure as a product defect versus a wrong AI expectation.

@@ -109,22 +109,32 @@ public class GeminiAiProvider implements AiProvider {
                 return text;
             } catch (RestClientResponseException exception) {
                 String rawResponse = exception.getResponseBodyAsString();
-                if (exception.getStatusCode().value() == 429) {
+                int status = exception.getStatusCode().value();
+                if (status == 429 || status >= 500) {
+                    GenerationStatus recordedStatus = status == 429
+                            ? GenerationStatus.RATE_LIMITED
+                            : GenerationStatus.ERROR;
                     recordGeneration(prompt, promptVersion, requestBody, rawResponse, attemptStart,
-                            GenerationStatus.RATE_LIMITED);
+                            recordedStatus);
                     if (attempt < attempts - 1) {
-                        log.warn("Gemini rate limit hit (attempt {}/{}); retrying", attempt + 1, attempts);
+                        log.warn("Gemini transient status {} (attempt {}/{}); retrying",
+                                status, attempt + 1, attempts);
                         sleep(backoff(attempt));
                         continue;
                     }
+                    if (status == 429) {
+                        throw new AiProviderException(
+                                "Gemini rate limit exceeded after " + attempts + " attempt(s)", exception);
+                    }
                     throw new AiProviderException(
-                            "Gemini rate limit exceeded after " + attempts + " attempt(s)", exception);
+                            "Gemini request failed after " + attempts + " attempt(s) with status "
+                                    + status, exception);
                 }
 
                 recordGeneration(prompt, promptVersion, requestBody, rawResponse, attemptStart,
                         GenerationStatus.ERROR);
                 throw new AiProviderException(
-                        "Gemini request failed with status " + exception.getStatusCode().value(), exception);
+                        "Gemini request failed with status " + status, exception);
             } catch (RestClientException exception) {
                 recordGeneration(prompt, promptVersion, requestBody, null, attemptStart,
                         GenerationStatus.ERROR);

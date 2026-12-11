@@ -1,5 +1,9 @@
 # Coverage results — Week 10
 
+> This is the historical partial-suite result. Week 12 repeated full 15-endpoint generation three
+> times; see [`experiment.md`](experiment.md) and [`experiment.csv`](experiment.csv) for the
+> current comparison.
+
 Date: 2026-12-10  
 Project ID: `91`  
 Approved AI tests: **4**

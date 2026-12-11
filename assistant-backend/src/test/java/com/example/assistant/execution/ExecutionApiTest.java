@@ -139,6 +139,21 @@ class ExecutionApiTest {
     }
 
     @Test
+    void executesPathTemplateWithControlledSampleId() {
+        Project project = projectRepository.save(
+                new Project("Path template", "Execution test", Instant.now()));
+        seedEndpoint(project, "GET", "/users/{id}");
+        seedTestCase(project, "Path template", "GET", "/users/{id}", 200, ReviewStatus.APPROVED);
+
+        ExecutionSummary summary = execute(project.getId());
+
+        assertEquals(1, summary.total());
+        assertEquals(1, summary.passed());
+        assertEquals(0, summary.failed());
+        assertEquals(0, summary.error());
+    }
+
+    @Test
     void noApprovedTestsReturns400() {
         Project project = projectRepository.save(
                 new Project("No approved", "Execution test", Instant.now()));
@@ -209,6 +224,7 @@ class ExecutionApiTest {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
             server.createContext("/ok", exchange -> respond(exchange, 200));
+            server.createContext("/users/1", exchange -> respond(exchange, 200));
             server.createContext("/slow", exchange -> {
                 try {
                     Thread.sleep(1_500);

@@ -4,12 +4,12 @@ Dissertation project by Ibrohim. The assistant reads an OpenAPI specification, a
 (Google Gemini) for structured JSON test definitions, validates them, executes them with
 REST Assured against a sample Spring Boot API, and evaluates the result with JaCoCo and PIT.
 
-**Current status: Week 11 complete on the `develop` branch** — the sample API has a PIT
-mutation-testing profile (43/48 mutants killed, **89.58%**, test strength 96%) and six controlled
-defect patches. The defect runner applies each patch, runs the manual suite, records detection
-and reverts the source; **6/6 defects were detected**. All **38 automated tests** pass, and the
-previous coverage baseline remains manual 94.24%/78.72% vs Gemini 31.70%/6.38%. `main` contains
-Weeks 1–2; Weeks 3–11 are on `develop`.
+**Current status: Week 12 complete on the `develop` branch** — the full experiment ran the manual
+suite and three independent Gemini generations over all 15 endpoints. The manual suite reached
+**94.24% line / 78.72% branch**, **89.58%** mutation and detected **6/6** defects. Gemini averaged
+**58.12% line / 16.06% branch** and detected **1/6** defects per run. All **40 automated tests**
+pass. Raw data is in [`docs/results/experiment.csv`](docs/results/experiment.csv); `main` contains
+Weeks 1–2, and Weeks 3–12 are on `develop`.
 
 ## Repository layout
 
@@ -290,7 +290,7 @@ curl -s -X POST http://localhost:8081/api/projects/1/specification \
 curl -s http://localhost:8081/api/projects/1/endpoints
 ```
 
-Assistant tests (7 analyzer + 4 project API + 7 AI/provider + 5 Week 7 generation/parser + 8 validation + 3 Week 8 REST workflow + 2 execution + 2 evaluation = 38 automated tests):
+Assistant tests (7 analyzer + 4 project API + 3 project-generation API + 7 AI/provider + 6 Week 7 generation/parser + 8 validation + 3 execution + 2 evaluation = 40 automated tests):
 
 ```powershell
 cd assistant-backend
@@ -306,9 +306,10 @@ cd assistant-backend
 - `MockAiProvider` (`mock-ai` profile) returns fixed JSON for tests and never calls the network.
 - Every Gemini attempt is stored in `test_generations`: provider, model, prompt, request body,
   raw response, duration, status (`SUCCESS`, `RATE_LIMITED`, `ERROR`), and timestamp.
-- Rate-limit responses (HTTP 429) are retried with exponential backoff; every attempt is
-  persisted. A short delay is enforced between requests. A rate-limited call fails with a clear
-  `AiProviderException` instead of crashing the application.
+- Rate-limit responses (HTTP 429) and transient server errors (HTTP 5xx) are retried with
+  exponential backoff; every attempt is persisted. A short delay is enforced between requests.
+  A call that still fails after retries raises a clear `AiProviderException` instead of crashing
+  the application.
 - Timeouts, model name, base URL, retries, and delays are configuration, not code.
 
 | Variable | Default | Purpose |
@@ -317,7 +318,7 @@ cd assistant-backend
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Exact model name recorded with every generation. |
 | `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com` | API base URL. |
 | `GEMINI_TIMEOUT` | `30s` | Connect/read timeout. |
-| `GEMINI_MAX_RETRIES` | `3` | Retries after the initial 429 response. |
+| `GEMINI_MAX_RETRIES` | `3` | Retries after an initial 429 or 5xx response. |
 | `GEMINI_RETRY_INITIAL_DELAY` | `1s` | First exponential-backoff delay. |
 | `GEMINI_RETRY_MAX_DELAY` | `8s` | Backoff cap. |
 | `GEMINI_REQUEST_DELAY` | `1s` | Minimum spacing between request starts. |
@@ -335,8 +336,9 @@ If Java reports `PKIX path building failed` while curl succeeds, Java does not t
 organization's TLS root CA. Add the CA to a Java truststore (JDK `cacerts` plus the root CA) and
 point `JAVA_TOOL_OPTIONS` at it; this is environment configuration and is not committed.
 
-Without a key, the app and all 23 automated tests still run; only the manual Gemini call is
-skipped. Prompt templates and structured output are implemented in the AI Service section below.
+Without a key, the app and the full automated test suite still run; only the manual Gemini call
+is skipped. Prompt templates and structured output are implemented in the AI Service section
+below.
 
 ## AI Service: prompts and structured output (Week 7)
 
@@ -513,8 +515,9 @@ Current results:
 | Gemini AI suite (4 approved tests) | **31.70%** | **6.38%** |
 
 The AI suite used here covered the product endpoints; the users endpoint generation hit a
-transient Gemini 503, so this is a partial suite rather than the full 15-endpoint experiment.
-The difference is reported honestly rather than hidden; Week 12 expands the experiment.
+transient Gemini 503, so this is the historical partial Week 10 suite. Week 12 repeated full
+15-endpoint generation three times and replaced this comparison; see
+[`docs/results/experiment.md`](docs/results/experiment.md).
 
 Evaluation API:
 
@@ -584,9 +587,39 @@ suite, records `Detected: Yes/No`, and reverts the patch. It requires a clean so
 PostgreSQL. All **6/6 defects were detected**; the table is in
 [`docs/results/defect-detection.md`](docs/results/defect-detection.md).
 
-The defects are temporary test data and are never committed to the application source. The
-PIT result is not yet stored in `evaluation_reports`; that integration belongs to the Week 12
-experiment.
+The defects are temporary test data and are never committed to the application source. Week 12
+records the mutation and defect results in `docs/results/experiment.csv`; `evaluation_reports`
+still stores coverage only.
+
+## Full experiment (Week 12)
+
+`scripts/run-experiment.py` runs the complete comparison and writes the raw data:
+
+```bash
+export GEMINI_API_KEY="<your-key>"
+python scripts/run-experiment.py
+```
+
+It requires Docker/PostgreSQL, ports 8080, 8081 and 6300 free, a clean `sample-api/src`, and the
+Java truststore variables when the corporate CA is needed. The runner:
+
+1. builds the assistant;
+2. runs the 30-test manual suite and JaCoCo, PIT and the six-defect runner (approach A);
+3. creates three independent projects with the full 15-endpoint specification;
+4. generates with Gemini three times, records failures and validation reasons, and auto-approves
+   VALID tests for the experiment;
+5. measures each AI suite with the JaCoCo agent and records execution results;
+6. applies each controlled defect, rebuilds and restarts the sample API, and compares failing
+   test IDs before/after the patch;
+7. writes `docs/results/experiment.csv` and `docs/results/experiment-defects.csv`.
+
+Failed generations are kept as rows, not discarded. Path templates such as `/api/users/{id}` are
+executed with the controlled sample ID `1` because test definitions do not carry path-parameter
+values. The AI mutation score is `NA`: PIT mutates Java classes and needs JUnit tests, while the
+AI definitions are HTTP-level tests.
+
+The resulting values and limitations are summarised in
+[`docs/results/experiment.md`](docs/results/experiment.md).
 
 ## Configuration
 
@@ -620,6 +653,9 @@ Gemini settings are listed in the AI provider section above. The API key is read
 - [`docs/defects.md`](docs/defects.md) — controlled defect set and patch application.
 - [`docs/results/mutation.md`](docs/results/mutation.md) — PIT mutation report.
 - [`docs/results/defect-detection.md`](docs/results/defect-detection.md) — defect detection table.
+- [`docs/results/experiment.md`](docs/results/experiment.md) — full experiment design and interpretation.
+- [`docs/results/experiment.csv`](docs/results/experiment.csv) — one row per approach and run.
+- [`docs/results/experiment-defects.csv`](docs/results/experiment-defects.csv) — per-defect AI detection detail.
 - [`docs/literature.md`](docs/literature.md) — notes on five LLM test-generation papers.
 - [`docs/progress.md`](docs/progress.md) — weekly progress log and verification records.
 
@@ -794,5 +830,21 @@ Gemini settings are listed in the AI provider section above. The API key is read
 | `mvn test` in assistant-backend | BUILD SUCCESS with 38 automated tests |
 | Branch policy | Week 11 is on `develop`; `main` is unchanged |
 
-See [`docs/progress.md`](docs/progress.md) for the exact commands and observed output. PIT
-currently covers the selected service classes rather than every application class.
+### Week 12
+
+| Requirement | Status |
+|-------------|--------|
+| Run manual and Gemini approaches with same environment/DB/defects | Done — `scripts/run-experiment.py` |
+| Repeat Gemini generation at least 3 times | Done — three independent full-spec runs |
+| Record schema-valid/unsupported/duplicate counts | Done — every row in `experiment.csv` |
+| Record generation/execution/development time | Done — including auto-approval time |
+| One row per approach and run | Done — manual + three Gemini rows |
+| Include failed generations and model/prompt version | Done — columns retained; no final endpoint failures |
+| Manual baseline | 94.24%/78.72%, 89.58% mutation, 6/6 defects |
+| Gemini result | 58.12%/16.06% average coverage, 1/6 defects per run |
+| `mvn test` in assistant-backend | BUILD SUCCESS with **40** automated tests |
+| Branch policy | Week 12 is on `develop`; `main` is unchanged |
+
+See [`docs/results/experiment.md`](docs/results/experiment.md) for the interpretation and
+[`docs/progress.md`](docs/progress.md) for exact commands and observed output. PIT currently
+covers the selected service classes rather than every application class.

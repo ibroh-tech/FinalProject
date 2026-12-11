@@ -30,6 +30,10 @@ logs/
 .env.*
 !.env.example
 
+.experiment-work/
+__pycache__/
+*.pyc
+
 # Frontend (Week 13)
 assistant-ui/node_modules/
 assistant-ui/dist/

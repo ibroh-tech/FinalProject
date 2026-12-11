@@ -106,6 +106,21 @@ class GeminiAiProviderTest {
     }
 
     @Test
+    void retriesTransientServerErrorThenSucceeds() throws IOException {
+        GeminiAiProvider provider = provider(call -> call == 1 ? 503 : 200, "recovered from 503", 2, "test-key");
+
+        String response = provider.generateTests("Retry on 503");
+
+        assertEquals("recovered from 503", response);
+        assertEquals(2, requestCount.get());
+
+        ArgumentCaptor<TestGeneration> captor = ArgumentCaptor.forClass(TestGeneration.class);
+        verify(generationRepository, times(2)).save(captor.capture());
+        assertEquals(List.of(GenerationStatus.ERROR, GenerationStatus.SUCCESS),
+                captor.getAllValues().stream().map(TestGeneration::getStatus).toList());
+    }
+
+    @Test
     void rateLimitExhaustionThrowsAndRecordsEveryAttempt() throws IOException {
         GeminiAiProvider provider = provider(call -> 429, "unused", 1, "test-key");
 

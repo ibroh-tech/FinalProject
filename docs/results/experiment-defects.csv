@@ -1,0 +1,19 @@
+experiment_run_id,baseline_run_id,defect,description,baseline_failures,defect_failures,new_failures,detected
+gemini-run-1-p131,82ebb2ff-2541-4034-a1e1-72f4e9494994,01-remove-user-age-minimum.patch,Remove minimum age validation,16,16,0,NO
+gemini-run-1-p131,82ebb2ff-2541-4034-a1e1-72f4e9494994,02-allow-user-age-121.patch,Allow age 121,16,16,0,NO
+gemini-run-1-p131,82ebb2ff-2541-4034-a1e1-72f4e9494994,03-duplicate-email-wrong-status.patch,Duplicate email returns 400,16,17,1,YES
+gemini-run-1-p131,82ebb2ff-2541-4034-a1e1-72f4e9494994,04-allow-cancel-shipped-order.patch,Allow cancelling shipped order,16,16,0,NO
+gemini-run-1-p131,82ebb2ff-2541-4034-a1e1-72f4e9494994,05-remove-stock-check.patch,Remove stock check,16,16,0,NO
+gemini-run-1-p131,82ebb2ff-2541-4034-a1e1-72f4e9494994,06-allow-pending-to-shipped.patch,Allow PENDING to SHIPPED,16,16,0,NO
+gemini-run-2-p132,88f76c32-7311-4cd3-b825-f8f7b9d6526f,01-remove-user-age-minimum.patch,Remove minimum age validation,16,16,0,NO
+gemini-run-2-p132,88f76c32-7311-4cd3-b825-f8f7b9d6526f,02-allow-user-age-121.patch,Allow age 121,16,16,0,NO
+gemini-run-2-p132,88f76c32-7311-4cd3-b825-f8f7b9d6526f,03-duplicate-email-wrong-status.patch,Duplicate email returns 400,16,17,1,YES
+gemini-run-2-p132,88f76c32-7311-4cd3-b825-f8f7b9d6526f,04-allow-cancel-shipped-order.patch,Allow cancelling shipped order,16,16,0,NO
+gemini-run-2-p132,88f76c32-7311-4cd3-b825-f8f7b9d6526f,05-remove-stock-check.patch,Remove stock check,16,16,0,NO
+gemini-run-2-p132,88f76c32-7311-4cd3-b825-f8f7b9d6526f,06-allow-pending-to-shipped.patch,Allow PENDING to SHIPPED,16,16,0,NO
+gemini-run-3-p133,f03e303d-6c7f-4367-a715-04e2193933fe,01-remove-user-age-minimum.patch,Remove minimum age validation,17,17,0,NO
+gemini-run-3-p133,f03e303d-6c7f-4367-a715-04e2193933fe,02-allow-user-age-121.patch,Allow age 121,17,17,0,NO
+gemini-run-3-p133,f03e303d-6c7f-4367-a715-04e2193933fe,03-duplicate-email-wrong-status.patch,Duplicate email returns 400,17,18,1,YES
+gemini-run-3-p133,f03e303d-6c7f-4367-a715-04e2193933fe,04-allow-cancel-shipped-order.patch,Allow cancelling shipped order,17,17,0,NO
+gemini-run-3-p133,f03e303d-6c7f-4367-a715-04e2193933fe,05-remove-stock-check.patch,Remove stock check,17,17,0,NO
+gemini-run-3-p133,f03e303d-6c7f-4367-a715-04e2193933fe,06-allow-pending-to-shipped.patch,Allow PENDING to SHIPPED,17,17,0,NO

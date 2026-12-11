@@ -1257,3 +1257,127 @@ state and defect set; repeat Gemini generation at least three times; record vali
 mutation, defect detection, generation/execution/development time; fill
 `docs/results/experiment.csv`; and optionally add the local Ollama approach only if the schedule
 allows.
+
+## Week 12 — Full experiment
+
+**Goal:** collect the raw comparison data for the evaluation chapter.
+
+**Dates:** 2026-12-11
+
+### Tasks from the brief
+
+- [x] Run approach A (manual) and approach B (Gemini) with the same environment, database state
+      and defect set.
+- [x] Repeat Gemini generation at least three times.
+- [x] Record schema-valid, unsupported and duplicate counts per run.
+- [x] Record generation, execution and development time.
+- [x] Fill `docs/results/experiment.csv` with one row per approach and run.
+- [x] Keep failed-generation information in the CSV; the final three runs had no failed endpoint
+      after the 5xx retry.
+- [x] Record model name and prompt version in every row.
+- [ ] Optional approach C (local Ollama). Skipped: the cloud comparison already satisfies the
+      brief, and the optional local model was not needed for the schedule.
+
+### What was built
+
+| Area | Result |
+|------|--------|
+| Experiment runner | `scripts/run-experiment.py` |
+| Main data | `docs/results/experiment.csv` (manual + three Gemini runs) |
+| Defect detail | `docs/results/experiment-defects.csv` |
+| Narrative summary | `docs/results/experiment.md` |
+| Retry behaviour | Gemini 429 and transient 5xx retried with backoff |
+| Path execution | Path templates use controlled sample ID `1` |
+| Assistant tests | **40** pass, including retry and path-template tests |
+| Branch | `develop` |
+
+The runner executes the manual suite (`mvn clean verify`), PIT, and the six-defect runner for
+approach A. For approach B it creates three projects from the full 15-endpoint specification,
+generates once per endpoint, records validation reasons, auto-approves valid definitions, measures
+JaCoCo coverage while executing the AI suite, and applies every defect patch with a clean rebuild
+and restart.
+
+### Experiment results
+
+| Approach / run | Generated | Valid | Passed | Failed | Line | Branch | Mutation | Defects |
+|----------------|----------:|------:|-------:|-------:|-----:|-------:|---------:|--------:|
+| Manual, run 1 | 30 | 30 | 30 | 0 | 94.24% | 78.72% | 89.58% | 6/6 |
+| Gemini, run 1 | 59 | 55 | 39 | 16 | 56.48% | 16.28% | NA | 1/6 |
+| Gemini, run 2 | 59 | 55 | 39 | 16 | 59.08% | 17.02% | NA | 1/6 |
+| Gemini, run 3 | 61 | 56 | 39 | 17 | 58.79% | 14.89% | NA | 1/6 |
+
+Gemini averaged **58.12% line / 16.06% branch** coverage. All three runs detected only the
+duplicate-email status defect (`03-duplicate-email-wrong-status.patch`); the age, shipped-cancel,
+stock and status-transition defects were missed. The manual suite detected 6/6.
+
+Timing:
+
+| Approach / run | Generation (s) | Execution (s) | Development (s) |
+|----------------|---------------:|--------------:|----------------:|
+| Manual, run 1 | 0 | 23.57 | NA |
+| Gemini, run 1 | 40.99 | 1.91 | 41.18 |
+| Gemini, run 2 | 42.09 | 0.82 | 42.27 |
+| Gemini, run 3 | 34.73 | 0.78 | 34.90 |
+
+The Gemini development time is generation plus auto-approval; no AI test corrections were applied.
+Manual authoring time is `NA` because the suite was written across Weeks 2–4 without instrumentation.
+The manual execution value is full `mvn clean verify` wall time; Gemini execution is the request
+run reported by the execution engine, so this timing comparison is indicative rather than exact.
+
+### Verification record
+
+| Check | Command/result | Result |
+|-------|----------------|--------|
+| Experiment runner | `python scripts/run-experiment.py` | exit 0 |
+| CSV rows | `docs/results/experiment.csv` | 1 manual + 3 Gemini |
+| Model/prompt recorded | every CSV row | `gemini-3.5-flash-lite` / `v1` |
+| Failed generation column | CSV rows | 0 failed endpoints in final runs; column retained |
+| Manual suite | `mvn clean verify` | 30/30 passed, 94.24%/78.72% |
+| Manual PIT | mutation profile | 89.58% (43/48) |
+| Manual defects | `scripts/run-defects.sh` | 6/6 |
+| Gemini coverage | three JaCoCo agent runs | 56.48%, 59.08%, 58.79% line |
+| Gemini defects | three defect sweeps | 1/6 each |
+| Assistant tests | `mvn test` | **40 tests pass** |
+| Source cleanliness | `git status sample-api/src` | clean after each patch |
+| `main` | `git log -1 main` | unchanged at `8cf3537` |
+
+### Decisions made
+
+1. Automate the experiment in Python for JSON, CSV and process control.
+2. Use the full 15-endpoint specification and three independent Gemini projects.
+3. Auto-approve VALID tests only for the experiment; keep manual review in the product workflow.
+4. Retry transient 5xx as well as 429, recording every attempt.
+5. Execute path templates with controlled ID `1`, because definitions carry no path parameters.
+6. Compare failing test IDs before/after each defect rather than treating any failure as detection.
+7. Keep the AI mutation score `NA`; PIT targets Java/JUnit, not HTTP definitions.
+8. Leave the optional Ollama approach out; it was explicitly optional.
+9. Keep all Week 12 work on `develop`; do not touch `main`.
+
+### Known problems / risks
+
+- Gemini baseline failures (16, 16, 17) are mostly wrong expectations for a freshly reset database
+  and the controlled path ID; they are not product defects.
+- The AI suite missed four of the six business-rule defects; it generated broad CRUD/happy-path
+  tests rather than the boundary and transition cases the manual suite encodes.
+- Auto-approval removes human review and reviewer time from the experiment.
+- Manual development time was not instrumented; manual execution time includes the Maven build.
+- AI mutation score is not measured; mutation testing remains a manual-suite result.
+- Path placeholders default to `1`, which limits tests that need real created IDs.
+- No endpoint failed in the three final runs, so the failed-generation path is covered by the
+  schema/column but not exercised in the final CSV; earlier runs did encounter transient 503s.
+- The experiment CSV is the evidence; running the assistant test suite afterwards clears the
+  local assistant database project rows.
+
+### Week 12 summary (5 lines)
+
+1. Built a repeatable full-experiment runner for manual, PIT, coverage and defect data.
+2. Ran three independent Gemini generations over all 15 endpoints with model/prompt recorded.
+3. Manual baseline: 94.24%/78.72% coverage, 89.58% mutation, 6/6 defects.
+4. Gemini averaged 58.12%/16.06% coverage and detected 1/6 defects in every run.
+5. All 40 assistant tests pass; CSV and defect detail are committed on `develop`.
+
+### Next week (Week 13)
+
+Build the React dashboard for uploading specifications, generating and reviewing tests, running
+the suite, and visualising coverage, mutation and defect results. Keep the experiment CSV as the
+source of truth for the evaluation chapter.
