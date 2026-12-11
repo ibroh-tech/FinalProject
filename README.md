@@ -4,12 +4,13 @@ Dissertation project by Ibrohim. The assistant reads an OpenAPI specification, a
 (Google Gemini) for structured JSON test definitions, validates them, executes them with
 REST Assured against a sample Spring Boot API, and evaluates the result with JaCoCo and PIT.
 
-**Current status: Week 12 complete on the `develop` branch** — the full experiment ran the manual
-suite and three independent Gemini generations over all 15 endpoints. The manual suite reached
-**94.24% line / 78.72% branch**, **89.58%** mutation and detected **6/6** defects. Gemini averaged
-**58.12% line / 16.06% branch** and detected **1/6** defects per run. All **40 automated tests**
-pass. Raw data is in [`docs/results/experiment.csv`](docs/results/experiment.csv); `main` contains
-Weeks 1–2, and Weeks 3–12 are on `develop`.
+**Current status: Week 13 complete on the `develop` branch** — the React/Vite dashboard now covers
+project creation, specification upload, endpoints, generation, review, execution and results. The
+backend enables CORS for the Vite origin, lists projects and returns project detail. The full
+Week 12 experiment remains available: manual **94.24%/78.72%** coverage, **89.58%** mutation and
+**6/6** defects; Gemini averaged **58.12%/16.06%** and **1/6** defects. All **42 backend tests**
+pass; the UI production build and a browser smoke flow pass. `main` contains Weeks 1–2, and
+Weeks 3–13 are on `develop`.
 
 ## Repository layout
 
@@ -17,13 +18,15 @@ Weeks 1–2, and Weeks 3–12 are on `develop`.
 FinalProject/
 ├── sample-api/          Spring Boot app under test (port 8080)
 ├── assistant-backend/   Spring Boot testing assistant (port 8081)
+├── assistant-ui/        React + Vite dashboard (port 5173)
 ├── docs/                architecture, literature notes, weekly progress
 ├── docker/initdb/       PostgreSQL init script (creates both databases)
 ├── docker-compose.yml   PostgreSQL 16 development database
 └── README.md
 ```
 
-The React dashboard (`assistant-ui/`) is scheduled for Week 13 and is not created yet.
+The dashboard calls only the assistant REST API; no validation, generation or execution logic lives
+in the browser. See [`assistant-ui/README.md`](assistant-ui/README.md) for its local setup.
 
 ## Prerequisites
 
@@ -32,6 +35,7 @@ The React dashboard (`assistant-ui/`) is scheduled for Week 13 and is not create
 | JDK            | 17 or newer (built and verified with JDK 25) |
 | Docker Desktop | with Docker Compose v2+ |
 | Git            | any recent version |
+| Node.js        | 20.19+ (built with Node 26) and npm |
 | Maven          | optional — Maven Wrapper (`mvnw` / `mvnw.cmd`) is included in both projects |
 
 ## 1. Start PostgreSQL
@@ -109,6 +113,42 @@ There are no endpoints on `/`, so it returns a 404. The API lives under `/api/us
 
 Stop the applications with `Ctrl+C`. Stop the database with `docker compose down`
 (add `-v` only if you also want to delete the data volume).
+
+## 4. Run the dashboard
+
+With PostgreSQL, `sample-api` and `assistant-backend` running:
+
+```bash
+cd assistant-ui
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. The browser calls `http://localhost:8081`; the backend CORS
+defaults allow `http://localhost:5173` and `http://127.0.0.1:5173`. Override the API URL with
+`VITE_API_BASE_URL` and the backend origins with `ASSISTANT_CORS_ORIGINS` when needed.
+
+The complete UI flow is: create project → upload `docs/openapi.json` → browse endpoints →
+generate → approve valid tests → run approved tests → inspect results. For a local UI check
+without a Gemini key, start the backend with `--spring.profiles.active=mock-ai`.
+
+Dashboard-facing project endpoints:
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/api/projects` | List projects for the project page |
+| GET | `/api/projects/{id}` | Load one project directly by URL |
+| POST | `/api/projects` | Create a project |
+
+Production build:
+
+```bash
+cd assistant-ui
+npm run build
+```
+
+The output is written to `assistant-ui/dist/`. See [`assistant-ui/README.md`](assistant-ui/README.md)
+for details.
 
 ## Sample API endpoints (Week 3)
 
@@ -632,6 +672,8 @@ All settings have local development defaults. Override them with environment var
 | `ASSISTANT_DB_URL`  | `jdbc:postgresql://localhost:5432/assistant_db`  | assistant-backend datasource |
 | `SAMPLE_API_BASE_URL` | `http://localhost:8080`                        | base URL used by the execution engine |
 | `SAMPLE_API_TIMEOUT` | `10s`                                          | per-request connect/read timeout |
+| `ASSISTANT_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | allowed browser origins |
+| `VITE_API_BASE_URL` | `http://localhost:8081`                         | backend URL used by the dashboard |
 | `SAMPLE_API_MAX_REQUESTS` | `100`                                     | maximum tests executed in one run |
 | `POSTGRES_USER`     | `postgres`                                       | database user (also read by Docker Compose) |
 | `POSTGRES_PASSWORD` | `postgres`                                       | database password (also read by Docker Compose) |
@@ -656,6 +698,8 @@ Gemini settings are listed in the AI provider section above. The API key is read
 - [`docs/results/experiment.md`](docs/results/experiment.md) — full experiment design and interpretation.
 - [`docs/results/experiment.csv`](docs/results/experiment.csv) — one row per approach and run.
 - [`docs/results/experiment-defects.csv`](docs/results/experiment-defects.csv) — per-defect AI detection detail.
+- [`docs/results/week13-ui-results.png`](docs/results/week13-ui-results.png) — dashboard result screenshot.
+- [`assistant-ui/README.md`](assistant-ui/README.md) — dashboard setup and workflow.
 - [`docs/literature.md`](docs/literature.md) — notes on five LLM test-generation papers.
 - [`docs/progress.md`](docs/progress.md) — weekly progress log and verification records.
 
@@ -844,6 +888,22 @@ Gemini settings are listed in the AI provider section above. The API key is read
 | Gemini result | 58.12%/16.06% average coverage, 1/6 defects per run |
 | `mvn test` in assistant-backend | BUILD SUCCESS with **40** automated tests |
 | Branch policy | Week 12 is on `develop`; `main` is unchanged |
+
+### Week 13
+
+| Requirement | Status |
+|-------------|--------|
+| Create React/Vite dashboard in `/assistant-ui` | Done — React 19 + Vite 8 |
+| Enable backend CORS for the dev server | Done — `WebConfig`, `ASSISTANT_CORS_ORIGINS` |
+| Project list/create page | Done — `GET/POST /api/projects` plus detail |
+| Spec upload, endpoints, generate, review, run, results pages | Done |
+| REST API only; no frontend business logic | Done — single `src/api.js` |
+| User can upload a spec and see results in the UI | Done — browser smoke flow with mock AI |
+| `npm run build` | BUILD SUCCESS |
+| `mvn test` in assistant-backend | BUILD SUCCESS with **42** tests |
+| Branch policy | Week 13 committed locally on `develop`; not pushed |
+
+The browser smoke screenshot is [`docs/results/week13-ui-results.png`](docs/results/week13-ui-results.png).
 
 See [`docs/results/experiment.md`](docs/results/experiment.md) for the interpretation and
 [`docs/progress.md`](docs/progress.md) for exact commands and observed output. PIT currently

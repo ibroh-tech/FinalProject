@@ -52,6 +52,40 @@ class ProjectApiTest {
     }
 
     @Test
+    void listsProjectsAndReturnsProjectDetail() {
+        Long firstId = createProject("First project");
+        createProject("Second project");
+
+        ResponseEntity<List<ProjectResponse>> list = restTemplate.exchange(
+                "/api/projects", HttpMethod.GET, null, new ParameterizedTypeReference<>() {
+                });
+        assertEquals(HttpStatus.OK, list.getStatusCode());
+        assertNotNull(list.getBody());
+        assertEquals(2, list.getBody().size());
+
+        ResponseEntity<ProjectResponse> detail = restTemplate.getForEntity(
+                "/api/projects/" + firstId, ProjectResponse.class);
+        assertEquals(HttpStatus.OK, detail.getStatusCode());
+        assertNotNull(detail.getBody());
+        assertEquals("First project", detail.getBody().name());
+    }
+
+    @Test
+    void allowsViteDevServerCorsPreflight() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setOrigin("http://localhost:5173");
+        headers.setAccessControlRequestMethod(HttpMethod.POST);
+        headers.setAccessControlRequestHeaders(List.of("content-type"));
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/api/projects", HttpMethod.OPTIONS, new HttpEntity<>(headers), String.class);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertEquals("http://localhost:5173",
+                response.getHeaders().getAccessControlAllowOrigin());
+    }
+
+    @Test
     void createUploadAndListEndpoints() throws IOException {
         Long projectId = createProject("Sample API");
 

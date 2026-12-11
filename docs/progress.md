@@ -1381,3 +1381,98 @@ run reported by the execution engine, so this timing comparison is indicative ra
 Build the React dashboard for uploading specifications, generating and reviewing tests, running
 the suite, and visualising coverage, mutation and defect results. Keep the experiment CSV as the
 source of truth for the evaluation chapter.
+
+## Week 13 — React dashboard
+
+**Goal:** a usable interface for the main workflow.
+
+**Dates:** 2026-12-11
+
+### Tasks from the brief
+
+- [x] Create `/assistant-ui` with React and Vite.
+- [x] Enable CORS in the backend for the Vite dev server.
+- [x] Project list and create page.
+- [x] Specification upload page with JSON preview and endpoint count.
+- [x] Endpoint list page.
+- [x] Generate tests page with generation summary and failures.
+- [x] Review page with approve/reject actions and validation reasons.
+- [x] Run tests page.
+- [x] Results page with the latest run and previous-run selector.
+- [x] Call the assistant REST API only; no business logic in the frontend.
+- [x] Prove the flow from upload to results in a real browser using only the UI.
+
+### What was built
+
+| Area | Result |
+|------|--------|
+| Frontend | React 19, Vite 8, React Router 7 |
+| Routes | project list, specification, endpoints, generate, tests, run, results |
+| API layer | single `assistant-ui/src/api.js` fetch wrapper |
+| Backend | `GET /api/projects`, `GET /api/projects/{id}`, CORS config |
+| CORS | `/api/**` for `localhost:5173` and `127.0.0.1:5173`, configurable |
+| Project shell | project detail plus six-step navigation |
+| Review UI | approve/reject, validation badges and definition JSON |
+| Results UI | latest-run summary, run selector and result table |
+| Build | `npm run build` succeeds |
+| Browser smoke | Playwright + mock AI profile completes create → upload → generate → approve → run → results |
+| Screenshot | `docs/results/week13-ui-results.png` |
+| Backend tests | **42** pass |
+
+### Verification record
+
+| Check | Command/result | Result |
+|-------|----------------|--------|
+| Frontend build | `npm run build` in `assistant-ui/` | BUILD SUCCESS; 284.40 kB JS (88.05 kB gzip) |
+| Backend tests | `mvn test` in `assistant-backend/` | 42/42 pass |
+| Project list | `GET /api/projects` | returns created projects |
+| Project detail | `GET /api/projects/{id}` | returns the selected project |
+| CORS preflight | `OPTIONS /api/projects` with `Origin: http://localhost:5173` | 200 with allow-origin |
+| Browser flow | Playwright, mock AI, `docs/openapi.json` | PASSED result visible on results page |
+| Uploaded endpoints | browser/download result | 15 endpoints |
+| Generated definitions | mock provider across 15 endpoints | 15 stored; 1 valid, 14 duplicates invalid |
+| Executed test | approved `Reject invalid email` | PASSED; expected 400, actual 400 |
+| Source cleanliness | `git status sample-api/src` | clean |
+| Branch policy | no push | Week 13 committed locally on `develop` |
+
+The browser flow used the `mock-ai` profile so the dashboard could be tested without consuming
+Gemini quota. The live Gemini path is unchanged and remains available through the real provider.
+
+### Decisions made
+
+1. Use React Router pages instead of a single long page so every workflow step has a URL.
+2. Keep every HTTP call in `src/api.js`; pages only render state and call actions.
+3. Add project list/detail endpoints to the backend rather than faking project state in the browser.
+4. Put project loading and step navigation in a route layout so all pages share context.
+5. Allow only the local Vite origins by default; make the list configurable via
+   `ASSISTANT_CORS_ORIGINS`.
+6. Use a mock-AI Playwright smoke test as the deterministic UI acceptance check.
+7. Keep result grouping/selection in the UI as presentation only; the backend remains the source of
+   execution data.
+
+### Known problems / risks
+
+- The evaluation page with coverage, mutation and defect charts is Week 14; Week 13 results are
+  execution results only.
+- The UI has no authentication or user accounts; the assistant is a local dissertation tool.
+- The browser needs the backend, sample API and PostgreSQL running; CORS origins must match the
+  dev server.
+- `VITE_API_BASE_URL` is read at build time, so a production build needs the correct backend URL.
+- The smoke test used the mock AI provider, not a live Gemini call; live generation still depends
+  on the free-tier quota.
+- `BrowserRouter` needs a static-host SPA fallback when deployed outside Vite dev/preview.
+- The frontend does not persist filters or selected runs across reloads.
+
+### Week 13 summary (5 lines)
+
+1. Created the React/Vite dashboard with seven workflow pages and a shared project layout.
+2. Added project list/detail APIs and CORS for the Vite dev server.
+3. Implemented specification upload, endpoint browsing, generation summary, review, run and results.
+4. Verified the full browser flow with mock AI: 15 endpoints, one approved test, one PASSED result.
+5. Frontend build passes; all 42 backend tests pass; changes are committed locally on `develop` and not pushed.
+
+### Next week (Week 14)
+
+Add the evaluation page with coverage, mutation, defect and validity metrics and simple charts;
+improve common error messages, loading states and input validation; fix open bugs and document a
+clean setup path in the README.

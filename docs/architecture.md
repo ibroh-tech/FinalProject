@@ -1,15 +1,16 @@
 # Architecture
 
-Status: **Week 12 baseline**. This document describes the target architecture and clearly marks
+Status: **Week 13 baseline**. This document describes the target architecture and clearly marks
 what exists today. The monorepo, PostgreSQL environment, and both Spring Boot applications exist.
 `sample-api` has 15 documented endpoints, 30 manual tests, and a JaCoCo baseline. The assistant
 backend creates projects, analyses OpenAPI specifications, generates/validates structured test
 definitions with Gemini, supports review, and executes approved tests with REST Assured while
 recording `test_executions`. Week 10 added a JaCoCo coverage pipeline; Week 11 added PIT mutation
 testing for three service classes (43/48 killed, 89.58%, test strength 96%) and six controlled
-defect patches, all detected by the manual suite. Week 12 adds a repeatable full experiment
-runner with three Gemini runs, coverage and defect comparison, and CSV evidence. Report/dashboard
-integration remains for Week 13. Weeks 3–12 are on the `develop` branch; `main` contains Weeks 1–2.
+defect patches, all detected by the manual suite. Week 12 added the repeatable full experiment;
+Week 13 adds the React/Vite dashboard, project listing/detail and CORS. Evaluation charts and
+reliability polish remain for Week 14. Weeks 3–13 are on the `develop` branch; `main` contains
+Weeks 1–2.
 
 ## 1. Purpose
 
@@ -28,6 +29,7 @@ development time?
 User
  │  uploads OpenAPI spec, reviews tests, starts runs
  ▼
+Browser dashboard (React/Vite, :5173)  ──HTTP/CORS──►
 Assistant backend (Spring Boot, :8081) ──► Gemini API (external, free tier)
  │                                          returns JSON test definitions
  │  builds REST Assured requests
@@ -45,13 +47,13 @@ definitions). Java code validates that data and builds the HTTP requests itself.
 
 | # | Component | Responsibility | Status |
 |---|-----------|----------------|--------|
-| 1 | React dashboard (`assistant-ui`) | Upload spec, generate, review, run, view results | Planned, Week 13 |
-| 2 | Assistant backend | Projects, workflow coordination, REST API | Projects + generate/review API, Week 8 |
+| 1 | React dashboard (`assistant-ui`) | Upload spec, generate, review, run, view results | Implemented Week 13 |
+| 2 | Assistant backend | Projects, workflow coordination, REST API | Projects, list/detail, generate/review/execute, CORS |
 | 3 | API Analyzer | Parse OpenAPI into endpoint models (Swagger Parser) | Implemented, Week 5 |
 | 4 | AI Service | Prompt building, provider call, response parsing | Implemented Week 7 |
 | 5 | Validation Engine | Schema check, endpoint/method allowlist, sanity checks | Implemented Week 8 |
 | 6 | Execution Engine | Build REST Assured calls, run, record results | Implemented Week 9 |
-| 7 | Evaluation Engine | JaCoCo, PIT, defect detection, timings | Coverage + PIT + defects; full experiment Week 12 |
+| 7 | Evaluation Engine | JaCoCo, PIT, defect detection, timings | Coverage + PIT + defects + full experiment |
 | 8 | PostgreSQL | Projects, endpoints, generations, tests, executions, reports | Running; `projects`/`api_endpoints` added Week 5 |
 | 9 | Sample API | 10–15 endpoints used as the system under test | 15 documented endpoints, Weeks 2–4 |
 
@@ -88,6 +90,10 @@ FinalProject/
 │   ├── src/main/java/com/example/assistant/
 │   ├── src/main/resources/application.yml
 │   └── pom.xml
+├── assistant-ui/                React + Vite dashboard (:5173)
+│   ├── src/api.js
+│   ├── src/components/
+│   └── src/pages/
 ├── docs/                        Architecture, literature notes, progress, later results
 │   ├── architecture.md
 │   ├── literature.md
@@ -98,8 +104,6 @@ FinalProject/
 ├── .gitignore
 └── README.md
 ```
-
-`assistant-ui/` will be added in Week 13.
 
 ### 5.1 Sample API internals (implemented in Weeks 2–3)
 
@@ -223,7 +227,7 @@ list, replacement on re-upload, 404, and 400.
 | PostgreSQL | 5432 | — | Docker container `ai-testing-postgres` |
 | sample-api | 8080 | `sample_api` | Spring Boot |
 | assistant-backend | 8081 | `assistant_db` | Spring Boot |
-| assistant-ui | 5173 | — | Vite dev server, Week 13 |
+| assistant-ui | 5173 | — | Vite dev server; calls the API at :8081 |
 
 Both applications read connection details from environment variables, with local development
 defaults. The Gemini API key is read from `GEMINI_API_KEY`; it is never committed.
@@ -240,7 +244,7 @@ The schema follows the project documentation:
 | `test_generations` | Provider, model name, prompt version, raw response, duration, status | Implemented Weeks 6–7 |
 | `test_cases` | Definition JSON, category, origin (`MANUAL` / `CLOUD_AI` / `LOCAL_AI`), validation/review status and reason | Implemented Weeks 7–8 |
 | `test_executions` | Expected vs actual status, result, duration, run id | Implemented Week 9 |
-| `evaluation_reports` | Line/branch coverage, mutation score, defects detected, validity rate, times | Coverage stored Week 10; PIT/defects measured in docs; report integration Week 12 |
+| `evaluation_reports` | Line/branch coverage, mutation score, defects detected, validity rate, times | Coverage stored Week 10; PIT/defects in CSV Week 12; evaluation page Week 14 |
 
 Relations: `users → projects → api_endpoints → test_cases → test_executions → evaluation_reports`.
 
@@ -546,6 +550,34 @@ the generated tests are HTTP-level definitions, not JUnit targets for PIT.
 Result: manual 94.24% line / 78.72% branch, 89.58% mutation and 6/6 defects; Gemini averaged
 58.12% line / 16.06% branch and 1/6 defects across three runs.
 
+### 8.7 React dashboard (Week 13)
+
+`assistant-ui/` is a React 19 + Vite 8 application. Routing uses React Router; all HTTP calls go
+through one `src/api.js` module. The browser never validates definitions, builds requests or
+decides pass/fail.
+
+Pages:
+
+```
+/                                  project list + create
+/projects/:id/specification        file upload, JSON preview, endpoint count
+/projects/:id/endpoints            extracted method/path/required/parameters/responses
+/projects/:id/generate             generation summary, failures, link to review
+/projects/:id/tests                filter, approve/reject, definition JSON
+/projects/:id/run                  approved count, execute action, execution summary
+/projects/:id/results              latest/previous run, result table and counts
+```
+
+The project shell fetches project detail and shows a six-step navigation. Error bodies from the
+backend are displayed through a reusable status component. The Vite dev server runs on port 5173.
+The backend `WebConfig` allows the two local Vite origins for `/api/**`, configurable with
+`ASSISTANT_CORS_ORIGINS`.
+
+The UI is verified in two ways: `npm run build` produces the production bundle, and a Playwright
+smoke flow (mock AI profile) creates a project, uploads `docs/openapi.json`, browses 15 endpoints,
+generates, approves the valid definition, runs it against the sample API and sees a PASSED result.
+A screenshot is stored at `docs/results/week13-ui-results.png`.
+
 ## 9. Trust boundaries and safety rules
 
 | Risk | Control |
@@ -560,6 +592,7 @@ Result: manual 94.24% line / 78.72% branch, 89.58% mutation and 6/6 defects; Gem
 | Unsafe approval | Only VALID tests can be approved; any test can be rejected |
 | Unsafe execution | Only approved + valid tests; endpoint allowlist; configured base URL; timeout; request limit |
 | Destructive reset | Sample API tables are truncated before every run; documented as dev-only |
+| Browser access | CORS allows only configured Vite origins; no credentials; API still validates every input |
 | Secrets exposure | API key from environment variable only; header-based; `.env` ignored |
 | Rate limits / transient failures | HTTP 429 and 5xx retried with exponential backoff; every attempt recorded |
 | Silent data loss | Invalid/duplicate definitions persisted with status and reason |
@@ -751,19 +784,31 @@ The raw result is `docs/results/experiment.csv`; the narrative summary and limit
 | Leave AI mutation score as `NA` | PIT mutates Java classes and needs JUnit tests, not HTTP definitions. |
 | Write defect detail incrementally | A long run can be interrupted without losing already measured defect results. |
 
-## 23. Deliberately not implemented yet
+## 23. Week 13 decisions
 
-- Dashboard/report integration of the experiment metrics (Week 13).
+| Decision | Rationale |
+|----------|-----------|
+| React + Vite rather than a heavier framework | Matches the brief, starts fast and keeps the build small. |
+| One `api.js` fetch layer | Keeps HTTP/error handling in one place and prevents business logic leaking into pages. |
+| Add project list/detail endpoints | The list page needs them; detail keeps a direct project URL usable. |
+| Enable CORS only for Vite origins | The browser needs cross-origin access, but arbitrary sites must not call the API. |
+| Auto-load project detail in a route layout | Every workflow page has the project name and a consistent step navigation. |
+| Use a mock-AI smoke flow for UI verification | Proves the complete browser workflow without depending on Gemini quota. |
+| Keep error text from the backend | Users see validation, conflict and provider messages rather than generic failures. |
+| Keep result filtering/grouping client-side | It is presentation only; execution data stays authoritative in the backend. |
+
+## 24. Deliberately not implemented yet
+
+- Evaluation charts/page for coverage, mutation, defects and validity (Week 14).
 - Storing mutation score and defect-detection results in `evaluation_reports`; the experiment
   currently records them in CSV.
 - Mutation testing for the AI suite.
-- Asynchronous execution/generation jobs, progress, cancellation and a run queue.
+- Asynchronous generation/execution jobs, progress, cancellation and a run queue.
 - Automatic retries of failed tests and classification of a failure as a product defect versus a wrong AI expectation.
-- Result filtering, pagination, latest-run-only endpoints and dashboard visualisation.
+- Server-side result pagination and latest-run-only endpoints; the UI groups results client-side.
 - Generation-to-test-case linkage and project/endpoint association in `test_generations`.
 - Semantic validation of AI-invented business rules beyond structural checks; the experiment measures this.
-- React dashboard (Week 13) and local Ollama provider (bonus, only if schedule allows).
-- Project-list endpoint (will be added when the UI needs it).
+- Local Ollama provider (bonus, only if schedule allows).
 - Corporate TLS truststore setup: environment-specific and not part of the application code.
 - Token validation on protected endpoints: authentication is a standalone workflow for now.
 - Stock reservation/decrement and payment processing: deliberately simplified.

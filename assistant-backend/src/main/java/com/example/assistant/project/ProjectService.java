@@ -3,6 +3,7 @@ package com.example.assistant.project;
 import java.time.Instant;
 import java.util.List;
 
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,6 +51,16 @@ public class ProjectService {
                 normalizeDescription(request.description()),
                 Instant.now());
         return ProjectResponse.from(projectRepository.save(project));
+    }
+
+    public List<ProjectResponse> list() {
+        return projectRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt")).stream()
+                .map(ProjectResponse::from)
+                .toList();
+    }
+
+    public ProjectResponse get(Long projectId) {
+        return ProjectResponse.from(findProject(projectId));
     }
 
     @Transactional

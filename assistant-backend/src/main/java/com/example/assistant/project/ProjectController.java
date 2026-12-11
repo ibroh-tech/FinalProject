@@ -31,6 +31,16 @@ public class ProjectController {
         return ResponseEntity.status(HttpStatus.CREATED).body(projectService.create(request));
     }
 
+    @GetMapping
+    public List<ProjectResponse> list() {
+        return projectService.list();
+    }
+
+    @GetMapping("/{id}")
+    public ProjectResponse get(@PathVariable Long id) {
+        return projectService.get(id);
+    }
+
     @PostMapping(value = "/{id}/specification", consumes = MediaType.APPLICATION_JSON_VALUE)
     public SpecificationUploadResponse uploadSpecification(@PathVariable Long id,
                                                            @RequestBody String specification) {

@@ -25,6 +25,9 @@ assistant:
       retry-max-delay: ${GEMINI_RETRY_MAX_DELAY:8s}
       request-delay: ${GEMINI_REQUEST_DELAY:1s}
 
+  cors:
+    allowed-origins: ${ASSISTANT_CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+
   sample-api:
     base-url: ${SAMPLE_API_BASE_URL:http://localhost:8080}
     db-url: ${SAMPLE_API_DB_URL:jdbc:postgresql://localhost:5432/sample_api}
