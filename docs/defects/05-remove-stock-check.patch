@@ -1,0 +1,13 @@
+diff --git a/sample-api/src/main/java/com/example/sampleapi/order/OrderService.java b/sample-api/src/main/java/com/example/sampleapi/order/OrderService.java
+index 32e6f06..f06112c 100644
+--- a/sample-api/src/main/java/com/example/sampleapi/order/OrderService.java
++++ b/sample-api/src/main/java/com/example/sampleapi/order/OrderService.java
+@@ -99,7 +99,7 @@ public class OrderService {
+     }
+ 
+     private static void validateStock(Product product, int requestedQuantity) {
+-        if (requestedQuantity > product.getStock()) {
++        if (false) {
+             throw new InsufficientStockException(product.getId(), requestedQuantity, product.getStock());
+         }
+     }

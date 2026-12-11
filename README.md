@@ -4,13 +4,12 @@ Dissertation project by Ibrohim. The assistant reads an OpenAPI specification, a
 (Google Gemini) for structured JSON test definitions, validates them, executes them with
 REST Assured against a sample Spring Boot API, and evaluates the result with JaCoCo and PIT.
 
-**Current status: Week 10 complete on the `develop` branch** — the repeatable coverage script
-runs the manual sample-api suite and the approved Gemini suite, extracts line/branch coverage
-per class and overall with JaCoCo, stores both reports in `evaluation_reports`, and writes
-`docs/results/coverage.md`. Current results: manual **94.24% line / 78.72% branch**, Gemini
-**31.70% line / 6.38% branch**. All **38 automated tests** pass. The sample API still has 15
-documented endpoints and a 30-test manual baseline. `main` contains Weeks 1–2; Weeks 3–10 are
-on `develop`.
+**Current status: Week 11 complete on the `develop` branch** — the sample API has a PIT
+mutation-testing profile (43/48 mutants killed, **89.58%**, test strength 96%) and six controlled
+defect patches. The defect runner applies each patch, runs the manual suite, records detection
+and reverts the source; **6/6 defects were detected**. All **38 automated tests** pass, and the
+previous coverage baseline remains manual 94.24%/78.72% vs Gemini 31.70%/6.38%. `main` contains
+Weeks 1–2; Weeks 3–11 are on `develop`.
 
 ## Repository layout
 
@@ -540,6 +539,55 @@ The script must start `sample-api` itself, so ports 8080 (sample API), 8081 (ass
 (JaCoCo agent) must be free. The sample API database is reset by the execution engine; this is
 destructive to local sample data.
 
+## Mutation testing and controlled defects (Week 11)
+
+PIT is configured in a Maven profile and targets three service classes:
+
+```bash
+cd sample-api
+./mvnw -B -ntp -Pmutation test-compile org.pitest:pitest-maven:mutationCoverage
+```
+
+Target classes: `UserService`, `ProductService`, `OrderService`.
+Target tests: user, product, order and manual boundary API tests.
+
+| Metric | Result |
+|--------|-------:|
+| Generated mutations | 48 |
+| Killed | 43 |
+| Survived | 2 |
+| No coverage | 3 |
+| Mutation score | **89.58%** (PIT rounds to 90%) |
+| Test strength | **96%** |
+| PIT run time | ~20 seconds |
+
+Per class: UserService 100%, ProductService 90.91%, OrderService 85.19%. The remaining
+weaknesses are listed in [`docs/results/mutation.md`](docs/results/mutation.md).
+
+Six controlled defects are stored as patch files in `docs/defects/`:
+
+1. remove the user minimum-age validation
+2. allow user age 121
+3. return 400 instead of 409 for duplicate email
+4. allow cancellation of a shipped order
+5. remove the stock check
+6. allow `PENDING` to jump to `SHIPPED`
+
+Run the defect detector:
+
+```bash
+./scripts/run-defects.sh
+```
+
+It applies one patch at a time to `sample-api/src`, runs the manual JUnit 5 + REST Assured
+suite, records `Detected: Yes/No`, and reverts the patch. It requires a clean source tree and
+PostgreSQL. All **6/6 defects were detected**; the table is in
+[`docs/results/defect-detection.md`](docs/results/defect-detection.md).
+
+The defects are temporary test data and are never committed to the application source. The
+PIT result is not yet stored in `evaluation_reports`; that integration belongs to the Week 12
+experiment.
+
 ## Configuration
 
 All settings have local development defaults. Override them with environment variables
@@ -569,6 +617,9 @@ Gemini settings are listed in the AI provider section above. The API key is read
 - [`docs/openapi.json`](docs/openapi.json) — generated OpenAPI 3 specification.
 - [`docs/baseline.md`](docs/baseline.md) — 30-test manual baseline and JaCoCo coverage.
 - [`docs/results/coverage.md`](docs/results/coverage.md) — Week 10 manual vs Gemini coverage comparison.
+- [`docs/defects.md`](docs/defects.md) — controlled defect set and patch application.
+- [`docs/results/mutation.md`](docs/results/mutation.md) — PIT mutation report.
+- [`docs/results/defect-detection.md`](docs/results/defect-detection.md) — defect detection table.
 - [`docs/literature.md`](docs/literature.md) — notes on five LLM test-generation papers.
 - [`docs/progress.md`](docs/progress.md) — weekly progress log and verification records.
 
@@ -730,6 +781,18 @@ Gemini settings are listed in the AI provider section above. The API key is read
 | `mvn test` in assistant-backend | BUILD SUCCESS with 38 automated tests |
 | Branch policy | Week 10 is on `develop`; `main` is unchanged |
 
-See [`docs/progress.md`](docs/progress.md) for the exact commands and observed output. The AI
-suite was partial because one endpoint generation hit a transient Gemini 503; this is recorded
-as a limitation rather than hidden.
+### Week 11
+
+| Requirement | Status |
+|-------------|--------|
+| Configure PIT on a small service set | Done — UserService, ProductService, OrderService |
+| PIT mutation score for the manual suite | Done — **89.58%** (43/48), test strength 96% |
+| 5–8 controlled defects as patches | Done — 6 patch files |
+| Document defects | Done — `docs/defects.md` |
+| Script applies/runs/reverts each defect | Done — `scripts/run-defects.sh` |
+| Defect-detection table works for manual suite | Done — **6/6 detected** |
+| `mvn test` in assistant-backend | BUILD SUCCESS with 38 automated tests |
+| Branch policy | Week 11 is on `develop`; `main` is unchanged |
+
+See [`docs/progress.md`](docs/progress.md) for the exact commands and observed output. PIT
+currently covers the selected service classes rather than every application class.

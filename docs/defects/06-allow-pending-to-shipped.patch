@@ -1,0 +1,13 @@
+diff --git a/sample-api/src/main/java/com/example/sampleapi/order/OrderService.java b/sample-api/src/main/java/com/example/sampleapi/order/OrderService.java
+index 32e6f06..9041917 100644
+--- a/sample-api/src/main/java/com/example/sampleapi/order/OrderService.java
++++ b/sample-api/src/main/java/com/example/sampleapi/order/OrderService.java
+@@ -106,7 +106,7 @@ public class OrderService {
+ 
+     private static boolean isAllowedTransition(OrderStatus from, OrderStatus to) {
+         return switch (from) {
+-            case PENDING -> to == OrderStatus.PENDING || to == OrderStatus.PAID;
++            case PENDING -> true;
+             case PAID -> to == OrderStatus.PAID || to == OrderStatus.SHIPPED;
+             case SHIPPED, CANCELLED -> false;
+         };

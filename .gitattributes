@@ -3,6 +3,7 @@
 
 mvnw text eol=lf
 *.sh text eol=lf
+docs/defects/*.patch text eol=lf
 *.cmd text eol=crlf
 *.bat text eol=crlf
 

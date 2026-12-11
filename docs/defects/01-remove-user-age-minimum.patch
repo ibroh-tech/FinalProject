@@ -1,0 +1,12 @@
+diff --git a/sample-api/src/main/java/com/example/sampleapi/user/UserRequest.java b/sample-api/src/main/java/com/example/sampleapi/user/UserRequest.java
+index b91861a..0905c92 100644
+--- a/sample-api/src/main/java/com/example/sampleapi/user/UserRequest.java
++++ b/sample-api/src/main/java/com/example/sampleapi/user/UserRequest.java
+@@ -24,7 +24,6 @@ public record UserRequest(
+ 
+         @Schema(description = "Age in years", example = "25", minimum = "1", maximum = "120")
+         @NotNull(message = "age is required")
+-        @Min(value = 1, message = "age must be at least 1")
+         @Max(value = 120, message = "age must be at most 120")
+         Integer age
+ ) {

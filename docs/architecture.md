@@ -1,15 +1,14 @@
 # Architecture
 
-Status: **Week 10 baseline**. This document describes the target architecture and clearly marks
+Status: **Week 11 baseline**. This document describes the target architecture and clearly marks
 what exists today. The monorepo, PostgreSQL environment, and both Spring Boot applications exist.
 `sample-api` has 15 documented endpoints, 30 manual tests, and a JaCoCo baseline. The assistant
 backend creates projects, analyses OpenAPI specifications, generates/validates structured test
 definitions with Gemini, supports review, and executes approved tests with REST Assured while
-recording `test_executions`. Week 10 adds a repeatable JaCoCo coverage pipeline: manual
-**94.24% line / 78.72% branch**, current Gemini suite **31.70% line / 6.38% branch**, stored in
-`evaluation_reports` and `docs/results/coverage.md`. The Gemini suite is partial because one
-endpoint generation hit a 503. PIT and the full experiment remain for Weeks 11–12. Weeks 3–10
-are on the `develop` branch; `main` contains Weeks 1–2.
+recording `test_executions`. Week 10 added a JaCoCo coverage pipeline; Week 11 adds PIT mutation
+testing for three service classes (43/48 killed, 89.58%, test strength 96%) and six controlled
+defect patches, all detected by the manual suite. The full experiment and report integration
+remain for Week 12. Weeks 3–11 are on the `develop` branch; `main` contains Weeks 1–2.
 
 ## 1. Purpose
 
@@ -51,7 +50,7 @@ definitions). Java code validates that data and builds the HTTP requests itself.
 | 4 | AI Service | Prompt building, provider call, response parsing | Implemented Week 7 |
 | 5 | Validation Engine | Schema check, endpoint/method allowlist, sanity checks | Implemented Week 8 |
 | 6 | Execution Engine | Build REST Assured calls, run, record results | Implemented Week 9 |
-| 7 | Evaluation Engine | JaCoCo, PIT, defect detection, timings | Coverage implemented Week 10; PIT/defects Weeks 11–12 |
+| 7 | Evaluation Engine | JaCoCo, PIT, defect detection, timings | Coverage + PIT + defects, Week 11; full experiment Week 12 |
 | 8 | PostgreSQL | Projects, endpoints, generations, tests, executions, reports | Running; `projects`/`api_endpoints` added Week 5 |
 | 9 | Sample API | 10–15 endpoints used as the system under test | 15 documented endpoints, Weeks 2–4 |
 
@@ -240,7 +239,7 @@ The schema follows the project documentation:
 | `test_generations` | Provider, model name, prompt version, raw response, duration, status | Implemented Weeks 6–7 |
 | `test_cases` | Definition JSON, category, origin (`MANUAL` / `CLOUD_AI` / `LOCAL_AI`), validation/review status and reason | Implemented Weeks 7–8 |
 | `test_executions` | Expected vs actual status, result, duration, run id | Implemented Week 9 |
-| `evaluation_reports` | Line/branch coverage, mutation score, defects detected, validity rate, times | Coverage implemented Week 10; PIT/defects later |
+| `evaluation_reports` | Line/branch coverage, mutation score, defects detected, validity rate, times | Coverage stored Week 10; PIT/defects measured in docs; report integration Week 12 |
 
 Relations: `users → projects → api_endpoints → test_cases → test_executions → evaluation_reports`.
 
@@ -455,6 +454,50 @@ Prerequisites: project with approved VALID tests, Docker/PostgreSQL, ports 8080/
 and a clean sample API database state. The execution engine resets the sample database, so the
 script is for the controlled test environment only.
 
+### 8.5 Mutation testing and controlled defects (Week 11)
+
+PIT is isolated in the `mutation` Maven profile so normal builds do not pay the cost:
+
+```bash
+cd sample-api
+./mvnw -B -ntp -Pmutation test-compile org.pitest:pitest-maven:mutationCoverage
+```
+
+Target classes: `UserService`, `ProductService`, `OrderService`.
+Target tests: user, product, order and manual boundary REST Assured tests.
+
+| Metric | Result |
+|--------|-------:|
+| Generated mutations | 48 |
+| Killed | 43 |
+| Survived | 2 |
+| No coverage | 3 |
+| Mutation score | 89.58% (PIT rounds to 90%) |
+| Test strength | 96% |
+| Run time | ~20 seconds |
+
+Per class: UserService 100% (10/10), ProductService 90.91% (10/11), OrderService 85.19% (23/27).
+Two OrderService mutants survived and two had no coverage; one ProductService mutant had no
+coverage. The full report is `docs/results/mutation.md`.
+
+Controlled defects are stored as six patch files in `docs/defects/`, documented in
+`docs/defects.md`. `scripts/run-defects.sh`:
+
+1. verifies a clean `sample-api/src` and healthy PostgreSQL;
+2. applies one patch with `git apply`;
+3. runs the manual suite;
+4. records `Detected: Yes/No` and duration;
+5. reverts the patch with `git apply -R`.
+
+Result: **6/6 defects detected** (age minimum, age maximum, duplicate-status code, shipped-order
+cancellation, stock check, invalid status transition). The table is in
+`docs/results/defect-detection.md`; per-defect logs are in `sample-api/target/defect-*.log`.
+Defects are never committed as application code.
+
+Limitations: PIT covers only three service classes, the mutation result is for the selected
+manual tests (not the AI suite), and mutation/defect metrics are documented but not yet stored in
+`evaluation_reports`. Those integrations belong to the Week 12 experiment.
+
 ## 9. Trust boundaries and safety rules
 
 | Risk | Control |
@@ -627,10 +670,26 @@ three times because output varies. Report failures honestly.
 | Require ports 8080/8081/6300 to be free | The script starts/stops the apps and agent deterministically. |
 | Current result | Manual 94.24%/78.72%; AI 31.70%/6.38% (4 product tests). |
 
-## 21. Deliberately not implemented yet
+## 21. Week 11 decisions
 
-- PIT mutation testing, injected defects and the full manual-vs-AI evaluation experiment (Weeks 11–12).
+| Decision | Rationale |
+|----------|-----------|
+| Put PIT in a separate Maven profile | Keeps normal builds/tests fast; mutation runs are explicit. |
+| Target three service classes only | Gives a meaningful score in ~20 seconds instead of mutating the whole application. |
+| Use JUnit 5 PIT plugin | The manual suite is JUnit 5 + REST Assured. |
+| Keep the manual suite as target tests | The brief asks for a manual-suite mutation score. |
+| Six small, independent defect patches | Each maps to a known test and can be applied/reverted safely. |
+| Apply/revert with `git apply` in a script | Reproducible, auditable and leaves the source clean. |
+| Require a clean source tree and healthy DB | Prevents a failed run from being mistaken for a detected defect. |
+| Document PIT and defect results in `docs/results/` | Makes the evidence visible without storing misleading summary data. |
+| Do not store mutation/defect metrics in `evaluation_reports` yet | Those need the full experiment schema in Week 12. |
+
+## 22. Deliberately not implemented yet
+
+- The full manual-vs-AI experiment and report integration (Week 12).
+- Storing mutation score and defect-detection results in `evaluation_reports`.
 - A complete 15-endpoint AI suite and repeated AI generation runs; the current AI suite is partial.
+- Mutation testing for the AI suite.
 - Asynchronous execution/generation jobs, progress, cancellation and a run queue.
 - Automatic retries of failed tests and classification of a failure as a product defect versus a wrong AI expectation.
 - Result filtering, pagination, latest-run-only endpoints and dashboard visualisation.

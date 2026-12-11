@@ -1129,3 +1129,131 @@ approved tests) was measured. The result is reported as partial rather than pres
 Configure PIT on a small set of service/validation classes, define 5–8 controlled defects,
 build a script that applies one defect at a time and records whether the suite detects it,
 and document the defect set in `docs/defects.md`.
+
+## Week 11 — Mutation testing and defect set
+
+**Goal:** measure test effectiveness, not only coverage.
+
+**Dates:** 2026-12-11
+
+**Branch:** `develop` (not merged into `main`; `main` remains at Week 2).
+
+### Tasks from the brief
+
+- [x] Configure PIT on a small, controlled set of service classes.
+- [x] Create 5–8 controlled defects as patch files.
+- [x] Document each defect in `docs/defects.md`.
+- [x] Add a script that applies one defect, runs a suite and records detection.
+- [x] Revert each defect so the source tree stays clean.
+- [x] Produce a PIT mutation score for the manual suite.
+- [x] Produce a working defect-detection table for the manual suite.
+
+### What was built
+
+| Area | Result |
+|------|--------|
+| PIT | `mutation` Maven profile, PIT 1.30.2 + JUnit 5 plugin 1.2.3 |
+| PIT targets | `UserService`, `ProductService`, `OrderService` |
+| PIT tests | User, user CRUD, product, order and manual boundary tests |
+| Mutation report | HTML/XML/CSV under `sample-api/target/pit-reports` |
+| Defects | 6 patch files under `docs/defects/` |
+| Defect runner | `scripts/run-defects.sh` applies, runs and reverts each patch |
+| Defect report | `docs/results/defect-detection.md` |
+| Mutation report | `docs/results/mutation.md` |
+| Tests | no new JUnit classes; 38 automated assistant tests still pass |
+
+PIT command:
+
+```bash
+cd sample-api
+./mvnw -B -ntp -Pmutation test-compile org.pitest:pitest-maven:mutationCoverage
+```
+
+PIT result:
+
+| Metric | Value |
+|--------|------:|
+| Generated mutations | 48 |
+| Killed | 43 |
+| Survived | 2 |
+| No coverage | 3 |
+| Mutation score | **89.58%** (PIT rounds to 90%) |
+| Test strength | **96%** |
+| Run time | ~20 seconds |
+
+Per class: UserService 100% (10/10), ProductService 90.91% (10/11), OrderService 85.19%
+(23/27). Two OrderService mutants survived and two had no coverage; one ProductService mutant
+had no coverage.
+
+Controlled defects:
+
+1. remove the minimum age validation;
+2. allow age 121;
+3. return 400 instead of 409 for a duplicate email;
+4. allow cancellation of a shipped order;
+5. remove the stock check;
+6. allow `PENDING` to jump to `SHIPPED`.
+
+All six were detected by the manual suite. Each run applied a patch, ran `mvn test`, recorded
+the result, and reverted the patch; `sample-api/src` was clean afterwards.
+
+### Verification record
+
+| Check | Command/result | Result |
+|-------|----------------|--------|
+| PIT | `./mvnw -Pmutation test-compile org.pitest:pitest-maven:mutationCoverage` | 48 mutations, 43 killed |
+| Mutation score | PIT output | **89.58%**, test strength 96% |
+| Defect runner | `./scripts/run-defects.sh` | PASS |
+| Defect detection | 6 runs | **6/6 detected** |
+| Individual durations | defect runs | 20–26 seconds each |
+| Source cleanliness | `git status sample-api/src` after script | clean |
+| PIT reports | `target/pit-reports/index.html`, XML, CSV | generated |
+| Assistant tests | previous suite | 38 tests pass |
+| Build | sample-api default tests + PIT profile | successful |
+
+### Decisions made
+
+1. Keep PIT in a separate Maven profile so normal builds stay fast.
+2. Limit mutation analysis to three service classes, targeting five related manual test classes.
+3. Use six small, independent defects rather than broad source rewrites.
+4. Store defects as patches and apply/revert with `git apply`; never commit the defect code.
+5. Require a clean source tree and healthy PostgreSQL before the defect run.
+6. Record per-defect logs in `target` and summary results in `docs/results/defect-detection.md`.
+7. Record the PIT report separately in `docs/results/mutation.md`.
+8. Defer storing mutation/defect metrics in `evaluation_reports` to the Week 12 experiment.
+9. Keep Week 11 on `develop`.
+
+### Known problems / risks
+
+- PIT covers only UserService, ProductService and OrderService. Controllers, DTOs, auth and
+  common classes are excluded.
+- Two OrderService mutants survived and three mutants had no coverage; the order lifecycle still
+  has weak branches.
+- The PIT score is for the selected manual test classes, not the complete 30-test manual suite
+  or the AI suite.
+- The defect set is small and deliberately simple; it does not represent every business rule.
+- A defect is marked “detected” when the suite fails, but the script does not automatically prove
+  which assertion failed. The per-defect log must be checked if a result looks surprising.
+- The runner needs Docker/PostgreSQL and a clean `sample-api/src`; it runs the suite six times
+  (~2 minutes total).
+- Mutation score and defect results are documented in Markdown but not yet stored in
+  `evaluation_reports`.
+- The AI suite's mutation score is not measured; the Week 10 AI suite is also partial.
+- PIT runs integration tests, so external factors (Docker, port, DB) can affect runtime.
+- The defect patches assume the current source; large refactors require regenerating them.
+
+### Week 11 summary (5 lines)
+
+1. Added a PIT profile for UserService, ProductService and OrderService.
+2. Reached a manual mutation score of 89.58% (43/48) and test strength 96%.
+3. Added six controlled defect patches and a runner that applies, tests and reverts each one.
+4. Detected all 6/6 defects with the manual suite and kept the source tree clean.
+5. Work is on `develop`; the full experiment, report integration and AI mutation comparison remain for Week 12.
+
+### Next week (Week 12)
+
+Run the full experiment for manual and Gemini approaches with the same environment, database
+state and defect set; repeat Gemini generation at least three times; record validity, coverage,
+mutation, defect detection, generation/execution/development time; fill
+`docs/results/experiment.csv`; and optionally add the local Ollama approach only if the schedule
+allows.

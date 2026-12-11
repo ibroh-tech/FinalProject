@@ -97,4 +97,50 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <profile>
+            <id>mutation</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.pitest</groupId>
+                        <artifactId>pitest-maven</artifactId>
+                        <version>1.30.2</version>
+                        <dependencies>
+                            <dependency>
+                                <groupId>org.pitest</groupId>
+                                <artifactId>pitest-junit5-plugin</artifactId>
+                                <version>1.2.3</version>
+                            </dependency>
+                        </dependencies>
+                        <configuration>
+                            <targetClasses>
+                                <param>com.example.sampleapi.user.UserService</param>
+                                <param>com.example.sampleapi.product.ProductService</param>
+                                <param>com.example.sampleapi.order.OrderService</param>
+                            </targetClasses>
+                            <targetTests>
+                                <param>com.example.sampleapi.user.UserApiTest</param>
+                                <param>com.example.sampleapi.user.UserCrudApiTest</param>
+                                <param>com.example.sampleapi.product.ProductApiTest</param>
+                                <param>com.example.sampleapi.order.OrderApiTest</param>
+                                <param>com.example.sampleapi.manual.ManualBoundaryTest</param>
+                            </targetTests>
+                            <outputFormats>
+                                <outputFormat>HTML</outputFormat>
+                                <outputFormat>XML</outputFormat>
+                                <outputFormat>CSV</outputFormat>
+                            </outputFormats>
+                            <timestampedReports>false</timestampedReports>
+                            <threads>4</threads>
+                            <timeoutConst>4000</timeoutConst>
+                            <timeoutFactor>2.0</timeoutFactor>
+                            <mutationThreshold>0</mutationThreshold>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

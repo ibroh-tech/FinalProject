@@ -1,0 +1,12 @@
+diff --git a/sample-api/src/main/java/com/example/sampleapi/user/DuplicateEmailException.java b/sample-api/src/main/java/com/example/sampleapi/user/DuplicateEmailException.java
+index 72e17b9..c59e7c2 100644
+--- a/sample-api/src/main/java/com/example/sampleapi/user/DuplicateEmailException.java
++++ b/sample-api/src/main/java/com/example/sampleapi/user/DuplicateEmailException.java
+@@ -7,6 +7,6 @@ import com.example.sampleapi.common.ApiException;
+ public class DuplicateEmailException extends ApiException {
+ 
+     public DuplicateEmailException(String email) {
+-        super(HttpStatus.CONFLICT, "A user with email " + email + " already exists");
++        super(HttpStatus.BAD_REQUEST, "A user with email " + email + " already exists");
+     }
+ }

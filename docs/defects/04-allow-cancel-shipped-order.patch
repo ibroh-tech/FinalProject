@@ -1,0 +1,14 @@
+diff --git a/sample-api/src/main/java/com/example/sampleapi/order/OrderService.java b/sample-api/src/main/java/com/example/sampleapi/order/OrderService.java
+index 32e6f06..701c368 100644
+--- a/sample-api/src/main/java/com/example/sampleapi/order/OrderService.java
++++ b/sample-api/src/main/java/com/example/sampleapi/order/OrderService.java
+@@ -83,9 +83,6 @@ public class OrderService {
+     @Transactional
+     public OrderResponse cancel(Long id) {
+         Order order = findOrder(id);
+-        if (order.getStatus() == OrderStatus.SHIPPED) {
+-            throw new OrderConflictException("A shipped order cannot be cancelled");
+-        }
+         if (order.getStatus() == OrderStatus.CANCELLED) {
+             throw new OrderConflictException("Order " + id + " is already cancelled");
+         }
