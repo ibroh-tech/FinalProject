@@ -4,7 +4,7 @@ import { api } from '../api';
 import PageHeader from '../components/PageHeader';
 import ProjectNav from '../components/ProjectNav';
 import Loading from '../components/Loading';
-import StatusMessage from '../components/StatusMessage';
+import ErrorNotice from '../components/ErrorNotice';
 
 export default function ProjectLayout() {
   const { projectId } = useParams();
@@ -25,7 +25,7 @@ export default function ProjectLayout() {
       })
       .catch((loadError) => {
         if (active) {
-          setError(loadError.message);
+          setError(loadError);
         }
       })
       .finally(() => {
@@ -45,7 +45,7 @@ export default function ProjectLayout() {
   if (error) {
     return (
       <div className="stack">
-        <StatusMessage type="error">{error}</StatusMessage>
+        <ErrorNotice error={error} />
         <Link className="button button--secondary" to="/">
           Back to projects
         </Link>

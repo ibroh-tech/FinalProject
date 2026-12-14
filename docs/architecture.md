@@ -8,9 +8,10 @@ definitions with Gemini, supports review, and executes approved tests with REST 
 recording `test_executions`. Week 10 added a JaCoCo coverage pipeline; Week 11 added PIT mutation
 testing for three service classes (43/48 killed, 89.58%, test strength 96%) and six controlled
 defect patches, all detected by the manual suite. Week 12 added the repeatable full experiment;
-Week 13 adds the React/Vite dashboard, project listing/detail and CORS. Evaluation charts and
-reliability polish remain for Week 14. Weeks 3–13 are on the `develop` branch; `main` contains
-Weeks 1–2.
+Week 13 adds the React/Vite dashboard, project listing/detail and CORS. Week 14 adds the
+evaluation page (coverage, mutation, defects, validity), a single readable API error shape,
+PIT/defect metrics in `evaluation_reports` and setup/troubleshooting documentation. Weeks 3–14
+are on the `develop` branch; `main` contains Weeks 1–2.
 
 ## 1. Purpose
 
@@ -442,9 +443,11 @@ hook did not fire reliably on Windows when the process was killed. The script du
 explicitly while the agent is still running.
 
 `evaluation_reports` stores approach, covered/missed lines, covered/missed branches, percentages
-and timestamp. A new report for the same project and approach replaces the previous one; GET
-returns the current manual and AI reports. The script also writes overall and per-class tables
-to `docs/results/coverage.md`.
+and timestamp. Since Week 14 it also accepts optional PIT kills/total and detected/total defect
+counts, and GET derives validity (`validTests / generatedTests`) from `test_cases` of the same
+origin. A new report for the same project and approach replaces the previous one; GET returns the
+current manual and AI reports. The script also writes overall and per-class tables to
+`docs/results/coverage.md`.
 
 Current comparison:
 
@@ -502,8 +505,10 @@ cancellation, stock check, invalid status transition). The table is in
 Defects are never committed as application code.
 
 Limitations: PIT covers only three service classes, the mutation result is for the selected
-manual tests (not the AI suite), and mutation/defect metrics are recorded in the Week 12 CSV
-rather than `evaluation_reports`, which still stores coverage only.
+manual tests (not the AI suite), and mutation/defect metrics are recorded in the Week 12 CSV. Since
+Week 14 they can also be stored in `evaluation_reports` (optional `mutationKilled`/`mutationTotal`
+and `defectsDetected`/`defectsTotal`) and shown on the dashboard; the experiment CSV remains the
+per-run source of truth because a report keeps only the latest value per approach.
 
 ### 8.6 Full experiment runner (Week 12)
 
@@ -767,7 +772,7 @@ The raw result is `docs/results/experiment.csv`; the narrative summary and limit
 | Apply/revert with `git apply` in a script | Reproducible, auditable and leaves the source clean. |
 | Require a clean source tree and healthy DB | Prevents a failed run from being mistaken for a detected defect. |
 | Document PIT and defect results in `docs/results/` | Makes the evidence visible without storing misleading summary data. |
-| Record experiment metrics in CSV; keep `evaluation_reports` coverage-only | The Week 12 runner needs per-run detail that the current report schema does not model. |
+| Record experiment metrics in CSV; keep `evaluation_reports` coverage-only | The Week 12 runner needs per-run detail that the report schema did not model then; Week 14 added optional mutation/defect columns for the dashboard while the CSV stays the per-run record. |
 
 ## 22. Week 12 decisions
 
@@ -799,9 +804,8 @@ The raw result is `docs/results/experiment.csv`; the narrative summary and limit
 
 ## 24. Deliberately not implemented yet
 
-- Evaluation charts/page for coverage, mutation, defects and validity (Week 14).
-- Storing mutation score and defect-detection results in `evaluation_reports`; the experiment
-  currently records them in CSV.
+- Importing `docs/results/experiment.csv` into the dashboard; reports are posted per approach and
+  keep only the latest value.
 - Mutation testing for the AI suite.
 - Asynchronous generation/execution jobs, progress, cancellation and a run queue.
 - Automatic retries of failed tests and classification of a failure as a product defect versus a wrong AI expectation.

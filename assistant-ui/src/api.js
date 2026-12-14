@@ -1,3 +1,5 @@
+import { ApiError } from './errors';
+
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8081').replace(
   /\/$/,
   '',
@@ -13,9 +15,10 @@ async function request(path, options = {}) {
         ...(options.headers || {}),
       },
     });
-  } catch (error) {
-    throw new Error(
+  } catch {
+    throw new ApiError(
       `Could not reach the assistant API at ${API_BASE_URL}. Is the backend running?`,
+      { hint: 'Start assistant-backend with ./mvnw spring-boot:run and reload this page.' },
     );
   }
 
@@ -33,7 +36,10 @@ async function request(path, options = {}) {
     const message =
       (payload && (payload.message || payload.error || payload.detail)) ||
       (typeof payload === 'string' ? payload : `Request failed with status ${response.status}`);
-    throw new Error(message);
+    throw new ApiError(message, {
+      status: response.status,
+      details: (payload && payload.details) || [],
+    });
   }
 
   return payload;

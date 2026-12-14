@@ -7,6 +7,7 @@ const STEPS = [
   { to: 'tests', label: 'Review' },
   { to: 'run', label: 'Run' },
   { to: 'results', label: 'Results' },
+  { to: 'evaluation', label: 'Evaluation' },
 ];
 
 export default function ProjectNav() {

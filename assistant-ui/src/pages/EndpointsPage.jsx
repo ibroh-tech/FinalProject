@@ -4,7 +4,7 @@ import { api } from '../api';
 import PageHeader from '../components/PageHeader';
 import MethodBadge from '../components/MethodBadge';
 import Loading from '../components/Loading';
-import StatusMessage from '../components/StatusMessage';
+import ErrorNotice from '../components/ErrorNotice';
 import EmptyState from '../components/EmptyState';
 
 export default function EndpointsPage() {
@@ -19,7 +19,7 @@ export default function EndpointsPage() {
     try {
       setEndpoints((await api.listEndpoints(project.id)) || []);
     } catch (loadError) {
-      setError(loadError.message);
+      setError(loadError);
     } finally {
       setLoading(false);
     }
@@ -43,7 +43,7 @@ export default function EndpointsPage() {
       />
 
       {loading ? <Loading label="Loading endpoints…" /> : null}
-      {error ? <StatusMessage type="error">{error}</StatusMessage> : null}
+      <ErrorNotice error={error} onRetry={loadEndpoints} />
       {!loading && !error && endpoints.length === 0 ? (
         <EmptyState
           title="No endpoints yet"

@@ -1476,3 +1476,122 @@ Gemini quota. The live Gemini path is unchanged and remains available through th
 Add the evaluation page with coverage, mutation, defect and validity metrics and simple charts;
 improve common error messages, loading states and input validation; fix open bugs and document a
 clean setup path in the README.
+
+## Week 14 — Results view and reliability
+
+**Goal:** a complete, stable application.
+
+**Dates:** 2026-12-14
+
+**Branch:** `develop`
+
+### Tasks from the brief
+
+- [x] Add the evaluation page (coverage, mutation score, defects detected, validity rate) with simple charts and tables.
+- [x] Show clear error messages (rate limit hit, invalid spec, provider unavailable).
+- [x] Add loading states, input validation and a README with setup steps (Docker, environment variables, run commands).
+- [x] Fix open bugs and run the assistant's own unit tests.
+- [x] A new person can set up and run the project from the README; common errors show readable messages.
+
+### What was built
+
+| Area | Result |
+|------|--------|
+| Evaluation API | `evaluation_reports` gained nullable PIT and defect metrics; GET returns them plus derived validity |
+| Error shape | `ApiExceptionHandler` + `ApiErrorResponse` for 400/404/409/415/500 and unexpected errors |
+| Error classes | `InvalidCoverageReportException` renamed to `InvalidEvaluationReportException` |
+| Validity rate | Derived from `test_cases` per approach origin (`VALID / generated`) |
+| Dashboard page | `EvaluationPage` at `/projects/{id}/evaluation` with two bar charts and a comparison table |
+| Navigation | Project workflow nav now has seven steps; evaluation is step 7 |
+| Error UI | `ErrorNotice` + `errors.js` show the backend message, details and a status hint |
+| Generation hints | Per-endpoint failures add a hint for rate limits, missing key, provider outages and parse errors |
+| Loading states | `Loading` components, disabled refresh/run buttons and `aria-busy` panels |
+| Input validation | Project name minimum, JSON/OpenAPI structure check, 2 MB spec limit, file size in the preview |
+| README | Setup, configuration, error/troubleshooting table, evaluation API and Week 14 verification |
+| Backend tests | **52** pass (42 before + 7 error handling + 3 evaluation) |
+| UI build | `npm run build` succeeds; 293.93 kB JS (90.81 kB gzip), 12.21 kB CSS |
+
+API error shape (all failures, including validation and routing):
+
+```json
+{
+  "timestamp": "2026-12-14T10:12:30.123Z",
+  "status": 400,
+  "error": "Bad Request",
+  "message": "Specification does not contain any paths",
+  "path": "/api/projects/1/specification",
+  "details": []
+}
+```
+
+Status mapping: 404 unknown project/test or unknown route, 400 invalid specification/review/
+coverage/no-endpoints/no-approved-tests/malformed JSON/invalid path parameter, 409 approving an
+invalid test, 415 wrong content type, 405 wrong method, 500 unexpected error.
+
+Evaluation report fields:
+
+- required: `approach`, `lineCovered`, `lineMissed`, `branchCovered`, `branchMissed`
+- optional pairs: `mutationKilled` + `mutationTotal` (score computed), `defectsDetected` + `defectsTotal`
+- derived: `generatedTests`, `validTests`, `validityRate` from `test_cases` with the matching origin
+- a missing metric stays `null` and the page renders `n/a`, never a guessed value
+
+### Verification record
+
+| Check | Command/result | Result |
+|-------|----------------|--------|
+| Assistant tests | `mvn -B -ntp test` in `assistant-backend/` | **52 tests, 0 failures** |
+| New error tests | `ApiErrorHandlingTest` | 7 passed (404 project, blank name details, malformed JSON, invalid spec, no approved tests, non-numeric id, unknown route) |
+| Evaluation tests | `EvaluationApiTest` | 5 passed (coverage, mutation/defects, derived validity, invalid metric pair, zero totals) |
+| UI build | `npm run build` in `assistant-ui/` | PASS |
+| Evaluation page render | Playwright, `/projects/182/evaluation` | 6 table rows, 10 chart bars, no horizontal overflow (1440 px) |
+| Evaluation numbers | rendered table | MANUAL 94.24%/78.72%, 89.58% mutation, 6/6 defects; CLOUD_AI 58.79%/14.89%, 1/6 defects, validity from test cases |
+| Missing metric | rendered table | CLOUD_AI mutation shows `n/a — not measured` |
+| Readable 404 | Playwright, `/projects/999999/evaluation` | "Project not found: 999999" plus a reload hint |
+| Invalid spec message | Playwright, spec upload with empty `paths` | "That OpenAPI document has no paths. Add at least one operation before uploading it." |
+| Screenshots | Playwright | `docs/results/week14-evaluation.png`, `docs/results/week14-error-state.png` |
+| README steps | manual run | Docker + both apps + dashboard followed from the README |
+
+The evaluation screenshot uses a local demo project (id 182) created with the `mock-ai` profile.
+Its mutation and defect numbers were posted from the Week 11/12 measurements; the 1/15 validity is
+a mock-provider artifact (it returns the same definition for every endpoint) and is **not** an
+experiment result. The experiment data remains `docs/results/experiment.csv`.
+
+### Decisions made
+
+1. Store mutation and defect metrics in `evaluation_reports` instead of reading script output in the browser; the dashboard keeps calling only the REST API.
+2. Derive validity rate from `test_cases` rather than accepting a number from the client, so it cannot drift from stored tests.
+3. Keep unmeasured metrics `null` and render `n/a`; no zero-filled placeholders.
+4. Validate metric pairs in the service (kills ≤ total, detected ≤ total, totals > 0) and return a 400 message.
+5. Use one error shape for every failure; keep the sample API's shape as the model for consistency.
+6. Map unexpected exceptions to a logged 500 with a generic message plus the exception message in `details`.
+7. Add explicit handlers for routing/type/content-type errors so they are not masked as 500s.
+8. Keep generation failures per endpoint in `GenerationSummary.failures` and add readable hints in the UI instead of failing the whole request.
+9. Validate the specification in the browser (structure, paths, 2 MB limit) before the request, and keep backend validation authoritative.
+10. Rename `InvalidCoverageReportException` to `InvalidEvaluationReportException` because the report now carries more than coverage.
+
+### Known problems / risks
+
+- The evaluation page shows whatever was last stored per approach; it does not run PIT, JaCoCo or the defect runner itself.
+- `docs/results/experiment.csv` is still not imported automatically; storing the three Gemini runs as reports is a manual POST.
+- Validity is computed from test cases of the same origin, so the manual suite (JUnit) always shows `n/a` even though it was measured outside the assistant.
+- The demo project and report rows live in the local `assistant_db`; the assistant test suite deletes project data, so the screenshots cannot be regenerated without re-seeding.
+- The browser screenshots were verified structurally (Playwright assertions, rendered text, layout width) because this agent cannot view images; visual inspection was not completed.
+- Recharts or another chart library was not added; bars are plain CSS to avoid a new dependency.
+- Error hints are status-based; the message text itself is the authoritative detail.
+- The 500 handler exposes the exception message in `details`; acceptable for a local dissertation tool, but a production deployment should hide it.
+- CORS still allows only the local Vite origins; a deployed dashboard needs `ASSISTANT_CORS_ORIGINS`.
+- No authentication, pagination or persistent UI preferences.
+
+### Week 14 summary (5 lines)
+
+1. Added an evaluation page with coverage, mutation, defect and validity charts plus a comparison table.
+2. Extended `evaluation_reports` with PIT/defect metrics and derived validity from stored test cases.
+3. Added one readable JSON error shape for every failure and UI hints for rate limits, invalid specs and provider outages.
+4. Added loading states, stronger input validation and a complete setup/troubleshooting README; 52 backend tests pass.
+5. Verified the page and error messages in a real browser with Playwright screenshots on `develop`.
+
+### Next week (Week 15)
+
+Re-run any experiment that had problems, build summary tables and charts from
+`docs/results/experiment.csv`, analyse why each approach performed as it did, and write the
+evaluation, limitations and threats-to-validity chapters.

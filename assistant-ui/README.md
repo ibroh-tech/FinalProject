@@ -38,6 +38,50 @@ The browser uses `VITE_API_BASE_URL` (default `http://localhost:8081`). Copy `.e
 5. Approve or reject definitions.
 6. Run approved tests against the sample API.
 7. Inspect execution results and previous runs.
+8. Compare coverage, mutation, defect and validity metrics on the evaluation page.
+
+## Evaluation page
+
+`/projects/{id}/evaluation` reads `GET /api/projects/{id}/evaluation` and shows one bar chart for
+coverage, one for mutation/defect/validity, and a comparison table per approach (`MANUAL`,
+`CLOUD_AI`, `LOCAL_AI`). A metric that was not measured shows `n/a`; the page never invents a
+value.
+
+Reports are written by the measurement scripts, not by the browser:
+
+```bash
+# coverage (manual + AI) through the JaCoCo script
+PROJECT_ID=<project-id> ./scripts/run-coverage.sh
+
+# add PIT and defect numbers to the same approach report
+curl -X POST http://localhost:8081/api/projects/<project-id>/evaluation \
+  -H "Content-Type: application/json" \
+  -d '{"approach":"MANUAL","lineCovered":327,"lineMissed":20,
+       "branchCovered":37,"branchMissed":10,
+       "mutationKilled":43,"mutationTotal":48,
+       "defectsDetected":6,"defectsTotal":6}'
+```
+
+Validity rate is derived by the backend from the project's generated tests, so it needs a project
+that already has `test_cases`.
+
+## Errors and loading states
+
+Every API failure returns `{status, error, message, path, details}`. `src/errors.js` maps the
+status to a short hint, and `src/components/ErrorNotice.jsx` renders the message, the field
+details and a retry button. The most common messages:
+
+| Message | Meaning |
+|---------|---------|
+| `Could not reach the assistant API…` | backend not running or wrong `VITE_API_BASE_URL` |
+| `Project not found: N` | stale URL or deleted project |
+| `That OpenAPI document has no paths` | browser-side spec check before upload |
+| `Invalid request: …` | backend field validation; `details` lists each field |
+| `Gemini rate limit exceeded …` | free-tier quota inside a generation summary |
+| `GEMINI_API_KEY is not configured` | backend started without a key |
+
+Long actions (generate, run, upload) disable their button and set `aria-busy` on the panel; list
+pages render a spinner and keep the previous data while refreshing.
 
 For local UI checks without Gemini, run the backend with the mock provider:
 
@@ -48,6 +92,14 @@ cd assistant-backend
 
 The mock provider returns one definition per endpoint; the first valid definition can be approved
 and executed against the sample API.
+
+## Input validation
+
+- Project names must be at least 3 and at most 120 characters; descriptions are at most 500.
+- The specification picker rejects non-JSON files, JSON without `openapi`/`swagger`, documents
+  without operations, and files larger than 2 MB before any request is sent.
+- Approve is disabled for definitions that are not `VALID`; invalid tests can only be rejected.
+- Run is disabled until at least one approved test exists.
 
 ## Build
 

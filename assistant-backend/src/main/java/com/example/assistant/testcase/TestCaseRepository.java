@@ -10,4 +10,9 @@ public interface TestCaseRepository extends JpaRepository<TestCase, Long> {
 
     List<TestCase> findByProjectIdAndReviewStatusAndValidationStatusOrderByIdAsc(
             Long projectId, ReviewStatus reviewStatus, ValidationStatus validationStatus);
+
+    long countByProjectIdAndOrigin(Long projectId, TestOrigin origin);
+
+    long countByProjectIdAndOriginAndValidationStatus(Long projectId, TestOrigin origin,
+                                                     ValidationStatus validationStatus);
 }

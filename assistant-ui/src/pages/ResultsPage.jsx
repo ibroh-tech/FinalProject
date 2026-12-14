@@ -4,7 +4,7 @@ import { api } from '../api';
 import PageHeader from '../components/PageHeader';
 import MethodBadge from '../components/MethodBadge';
 import Loading from '../components/Loading';
-import StatusMessage from '../components/StatusMessage';
+import ErrorNotice from '../components/ErrorNotice';
 import EmptyState from '../components/EmptyState';
 
 function badgeClass(value) {
@@ -38,7 +38,7 @@ export default function ResultsPage() {
       const latest = data.length ? data[data.length - 1].runId : '';
       setSelectedRun((current) => current || latest);
     } catch (loadError) {
-      setError(loadError.message);
+      setError(loadError);
     } finally {
       setLoading(false);
     }
@@ -79,7 +79,7 @@ export default function ResultsPage() {
       />
 
       {loading ? <Loading label="Loading results…" /> : null}
-      {error ? <StatusMessage type="error">{error}</StatusMessage> : null}
+      <ErrorNotice error={error} onRetry={loadResults} />
       {!loading && !error && results.length === 0 ? (
         <EmptyState
           title="No execution results yet"

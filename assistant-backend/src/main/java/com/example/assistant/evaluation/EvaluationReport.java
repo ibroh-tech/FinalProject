@@ -50,6 +50,21 @@ public class EvaluationReport {
     @Column(nullable = false)
     private double branchCoverage;
 
+    /** PIT kills, when mutation testing was measured for this approach. */
+    private Integer mutationKilled;
+
+    /** PIT generated mutations; null when mutation testing was not measured. */
+    private Integer mutationTotal;
+
+    /** Percentage of killed mutants; null when mutation testing was not measured. */
+    private Double mutationScore;
+
+    /** Controlled defects detected by this suite; null when no defect run was recorded. */
+    private Integer defectsDetected;
+
+    /** Controlled defects applied to this suite; null when no defect run was recorded. */
+    private Integer defectsTotal;
+
     @Column(nullable = false)
     private Instant createdAt;
 
@@ -58,7 +73,8 @@ public class EvaluationReport {
 
     public EvaluationReport(Project project, EvaluationApproach approach, int lineCovered, int lineMissed,
                             double lineCoverage, int branchCovered, int branchMissed, double branchCoverage,
-                            Instant createdAt) {
+                            Integer mutationKilled, Integer mutationTotal, Double mutationScore,
+                            Integer defectsDetected, Integer defectsTotal, Instant createdAt) {
         this.project = project;
         this.approach = approach;
         this.lineCovered = lineCovered;
@@ -67,6 +83,11 @@ public class EvaluationReport {
         this.branchCovered = branchCovered;
         this.branchMissed = branchMissed;
         this.branchCoverage = branchCoverage;
+        this.mutationKilled = mutationKilled;
+        this.mutationTotal = mutationTotal;
+        this.mutationScore = mutationScore;
+        this.defectsDetected = defectsDetected;
+        this.defectsTotal = defectsTotal;
         this.createdAt = createdAt;
     }
 
@@ -104,6 +125,26 @@ public class EvaluationReport {
 
     public double getBranchCoverage() {
         return branchCoverage;
+    }
+
+    public Integer getMutationKilled() {
+        return mutationKilled;
+    }
+
+    public Integer getMutationTotal() {
+        return mutationTotal;
+    }
+
+    public Double getMutationScore() {
+        return mutationScore;
+    }
+
+    public Integer getDefectsDetected() {
+        return defectsDetected;
+    }
+
+    public Integer getDefectsTotal() {
+        return defectsTotal;
     }
 
     public Instant getCreatedAt() {

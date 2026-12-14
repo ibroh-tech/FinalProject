@@ -12,6 +12,14 @@ public record EvaluationReportResponse(
         int branchCovered,
         int branchMissed,
         double branchCoverage,
+        Integer mutationKilled,
+        Integer mutationTotal,
+        Double mutationScore,
+        Integer defectsDetected,
+        Integer defectsTotal,
+        Integer generatedTests,
+        Integer validTests,
+        Double validityRate,
         Instant createdAt
 ) {
 }

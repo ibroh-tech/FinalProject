@@ -4,13 +4,16 @@ Dissertation project by Ibrohim. The assistant reads an OpenAPI specification, a
 (Google Gemini) for structured JSON test definitions, validates them, executes them with
 REST Assured against a sample Spring Boot API, and evaluates the result with JaCoCo and PIT.
 
-**Current status: Week 13 complete on the `develop` branch** — the React/Vite dashboard now covers
-project creation, specification upload, endpoints, generation, review, execution and results. The
-backend enables CORS for the Vite origin, lists projects and returns project detail. The full
-Week 12 experiment remains available: manual **94.24%/78.72%** coverage, **89.58%** mutation and
-**6/6** defects; Gemini averaged **58.12%/16.06%** and **1/6** defects. All **42 backend tests**
-pass; the UI production build and a browser smoke flow pass. `main` contains Weeks 1–2, and
-Weeks 3–13 are on `develop`.
+**Current status: Week 14 complete on the `develop` branch** — the dashboard now has an evaluation
+page (coverage, mutation, defects and validity with bar charts and a comparison table), readable
+error messages for failed API calls, input validation for project and specification uploads, and a
+Documentation/README setup path that a new person can follow. The assistant API returns one error
+shape (`status`, `error`, `message`, `path`, `details`) for 400/404/409/415/500 responses, and
+`evaluation_reports` now also stores PIT mutation and controlled-defect metrics. The full Week 12
+experiment remains the source of truth: manual **94.24%/78.72%** coverage, **89.58%** mutation and
+**6/6** defects; Gemini averaged **58.12%/16.06%** and **1/6** defects. All **52 backend tests**
+pass; the UI production build and a browser flow pass. `main` contains Weeks 1–2, and Weeks 3–14
+are on `develop`.
 
 ## Repository layout
 
@@ -129,8 +132,9 @@ defaults allow `http://localhost:5173` and `http://127.0.0.1:5173`. Override the
 `VITE_API_BASE_URL` and the backend origins with `ASSISTANT_CORS_ORIGINS` when needed.
 
 The complete UI flow is: create project → upload `docs/openapi.json` → browse endpoints →
-generate → approve valid tests → run approved tests → inspect results. For a local UI check
-without a Gemini key, start the backend with `--spring.profiles.active=mock-ai`.
+generate → approve valid tests → run approved tests → inspect results → compare coverage,
+mutation, defect and validity metrics on the evaluation page. For a local UI check without a
+Gemini key, start the backend with `--spring.profiles.active=mock-ai`.
 
 Dashboard-facing project endpoints:
 
@@ -139,6 +143,7 @@ Dashboard-facing project endpoints:
 | GET | `/api/projects` | List projects for the project page |
 | GET | `/api/projects/{id}` | Load one project directly by URL |
 | POST | `/api/projects` | Create a project |
+| GET | `/api/projects/{id}/evaluation` | Load coverage, mutation, defect and validity metrics |
 
 Production build:
 
@@ -330,7 +335,7 @@ curl -s -X POST http://localhost:8081/api/projects/1/specification \
 curl -s http://localhost:8081/api/projects/1/endpoints
 ```
 
-Assistant tests (7 analyzer + 4 project API + 3 project-generation API + 7 AI/provider + 6 Week 7 generation/parser + 8 validation + 3 execution + 2 evaluation = 40 automated tests):
+Assistant tests (7 analyzer + 6 project API + 3 project-generation + 7 AI/provider + 6 generation/parser + 8 validation + 3 execution + 5 evaluation + 7 error-handling = 52 automated tests):
 
 ```powershell
 cd assistant-backend
@@ -563,12 +568,40 @@ Evaluation API:
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/api/projects/{id}/evaluation` | Store/replace a coverage report for an approach |
+| POST | `/api/projects/{id}/evaluation` | Store/replace one approach report |
 | GET | `/api/projects/{id}/evaluation` | Read stored manual and AI reports |
 
 Reports are stored in `evaluation_reports` with approach, covered/missed lines, covered/missed
 branches, percentages and timestamp. A new report for the same project and approach replaces
 the previous one, so the endpoint reflects the current run.
+
+Since Week 14 a report can also carry the effectiveness metrics that the dashboard shows:
+
+| Field | Required | Meaning |
+|-------|----------|---------|
+| `approach` | yes | `MANUAL`, `CLOUD_AI` or `LOCAL_AI` |
+| `lineCovered` / `lineMissed` | yes | JaCoCo line totals; the percentage is computed by the backend |
+| `branchCovered` / `branchMissed` | yes | JaCoCo branch totals |
+| `mutationKilled` / `mutationTotal` | together, optional | PIT kills and generated mutations; score = killed ÷ total |
+| `defectsDetected` / `defectsTotal` | together, optional | controlled defects the suite failed on |
+| validity rate | derived | share of `test_cases` for the matching origin with `validationStatus=VALID` |
+
+`GET /api/projects/{id}/evaluation` returns every metric plus `generatedTests`, `validTests` and
+`validityRate`; a metric that was never measured is `null` and the dashboard shows `n/a` instead
+of a guessed value. Example:
+
+```bash
+curl -X POST http://localhost:8081/api/projects/1/evaluation \
+  -H "Content-Type: application/json" \
+  -d '{"approach":"MANUAL",
+       "lineCovered":327,"lineMissed":20,
+       "branchCovered":37,"branchMissed":10,
+       "mutationKilled":43,"mutationTotal":48,
+       "defectsDetected":6,"defectsTotal":6}'
+```
+
+Invalid metric payloads (for example `mutationKilled` without `mutationTotal`, or kills greater
+than the total) return `400` with an explanatory `message`.
 
 Generated reports:
 
@@ -628,8 +661,8 @@ PostgreSQL. All **6/6 defects were detected**; the table is in
 [`docs/results/defect-detection.md`](docs/results/defect-detection.md).
 
 The defects are temporary test data and are never committed to the application source. Week 12
-records the mutation and defect results in `docs/results/experiment.csv`; `evaluation_reports`
-still stores coverage only.
+records the mutation and defect results in `docs/results/experiment.csv`; since Week 14 the same
+numbers can also be stored in `evaluation_reports` and shown on the dashboard evaluation page.
 
 ## Full experiment (Week 12)
 
@@ -685,6 +718,40 @@ running anything outside a development machine.
 Gemini settings are listed in the AI provider section above. The API key is read from
 `GEMINI_API_KEY` and is never stored in this repository.
 
+## Errors and troubleshooting (Week 14)
+
+Every assistant API failure now uses one JSON shape, so the dashboard can show a readable message
+instead of `Request failed with status 500`:
+
+```json
+{
+  "timestamp": "2026-12-14T10:12:30.123Z",
+  "status": 400,
+  "error": "Bad Request",
+  "message": "Specification does not contain any paths",
+  "path": "/api/projects/1/specification",
+  "details": []
+}
+```
+
+The dashboard prints `message` and adds a hint for the status code; `details` lists field errors
+when a request body fails validation. Generation failures stay per endpoint: the generation
+summary keeps the other endpoints' tests and lists the failed ones with a readable hint.
+
+| What the dashboard shows | Likely cause | What to do |
+|--------------------------|--------------|------------|
+| `Could not reach the assistant API at http://localhost:8081` | backend not running or wrong `VITE_API_BASE_URL` | start `assistant-backend`, check the API label in the header |
+| `Project not found: N` (404) | project deleted, or an old URL | go back to the project list and reload |
+| `The request body is not valid JSON for this endpoint` | malformed JSON or an invalid enum value | send valid JSON (`reviewStatus` is `APPROVED`/`REJECTED`) |
+| `Invalid request: name name must not be blank` | missing/blank required field | fix the form value; `details` lists every field error |
+| `That OpenAPI document has no paths` (browser) | wrong file or an empty spec | upload `docs/openapi.json` or a spec with operations |
+| `Specification ...` (400 from the backend) | malformed or unsupported OpenAPI document | validate the file; OpenAPI 3.0 and 3.1 JSON are supported |
+| `Gemini rate limit exceeded after N attempt(s)` | free-tier quota | wait about a minute, generate fewer endpoints, raise `GEMINI_REQUEST_DELAY` |
+| `GEMINI_API_KEY is not configured` | key missing in the backend environment | set `GEMINI_API_KEY` and restart the backend |
+| `Gemini request failed after N attempt(s) with status 503` | provider unavailable or corporate TLS interception | retry; for TLS, point `JAVA_TOOL_OPTIONS` at a truststore with the root CA |
+| `The assistant hit an unexpected error` (500) | backend bug or database problem | check the backend log; confirm PostgreSQL is running |
+| `A dependency is unavailable` (503) | PostgreSQL, sample API or AI provider down | start the missing service and retry |
+
 ## Documentation
 
 - [`docs/architecture.md`](docs/architecture.md) — planned architecture, components, data flow, decisions.
@@ -699,6 +766,8 @@ Gemini settings are listed in the AI provider section above. The API key is read
 - [`docs/results/experiment.csv`](docs/results/experiment.csv) — one row per approach and run.
 - [`docs/results/experiment-defects.csv`](docs/results/experiment-defects.csv) — per-defect AI detection detail.
 - [`docs/results/week13-ui-results.png`](docs/results/week13-ui-results.png) — dashboard result screenshot.
+- [`docs/results/week14-evaluation.png`](docs/results/week14-evaluation.png) — evaluation page screenshot.
+- [`docs/results/week14-error-state.png`](docs/results/week14-error-state.png) — readable error state screenshot.
 - [`assistant-ui/README.md`](assistant-ui/README.md) — dashboard setup and workflow.
 - [`docs/literature.md`](docs/literature.md) — notes on five LLM test-generation papers.
 - [`docs/progress.md`](docs/progress.md) — weekly progress log and verification records.
@@ -904,6 +973,24 @@ Gemini settings are listed in the AI provider section above. The API key is read
 | Branch policy | Week 13 committed locally on `develop`; not pushed |
 
 The browser smoke screenshot is [`docs/results/week13-ui-results.png`](docs/results/week13-ui-results.png).
+
+### Week 14
+
+| Requirement | Status |
+|-------------|--------|
+| Evaluation page with coverage, mutation, defects and validity | Done — `EvaluationPage` with bar charts and a comparison table |
+| Simple charts and tables | Done — CSS bars per approach plus a metric table |
+| Clear errors for rate limits, invalid specs and provider failures | Done — one JSON error shape, `ErrorNotice` hints, per-endpoint generation hints |
+| Loading states | Done — `Loading` components, disabled refresh/run buttons, `aria-busy` panels |
+| Input validation | Done — project name length, JSON/OpenAPI checks, 2 MB spec limit, review guards |
+| README with setup steps (Docker, environment variables, run commands) | Done — setup, configuration, errors and troubleshooting sections |
+| Assistant unit tests | Done — `mvn test`: **52 tests pass** |
+| Frontend build | Done — `npm run build` |
+| New person can set up and run from the README | Done — verified against a running PostgreSQL, both apps and the dashboard |
+| Branch policy | Week 14 committed on `develop` and pushed |
+
+The evaluation page screenshot is [`docs/results/week14-evaluation.png`](docs/results/week14-evaluation.png)
+and the readable error state is [`docs/results/week14-error-state.png`](docs/results/week14-error-state.png).
 
 See [`docs/results/experiment.md`](docs/results/experiment.md) for the interpretation and
 [`docs/progress.md`](docs/progress.md) for exact commands and observed output. PIT currently

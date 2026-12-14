@@ -5,6 +5,7 @@ import PageHeader from '../components/PageHeader';
 import MethodBadge from '../components/MethodBadge';
 import Loading from '../components/Loading';
 import StatusMessage from '../components/StatusMessage';
+import ErrorNotice from '../components/ErrorNotice';
 import EmptyState from '../components/EmptyState';
 
 const FILTERS = ['ALL', 'PENDING', 'APPROVED', 'REJECTED'];
@@ -28,7 +29,7 @@ export default function TestsPage() {
     try {
       setTests((await api.listTests(project.id)) || []);
     } catch (loadError) {
-      setError(loadError.message);
+      setError(loadError);
     } finally {
       setLoading(false);
     }
@@ -65,7 +66,7 @@ export default function TestsPage() {
       setTests((current) => current.map((item) => (item.id === updated.id ? updated : item)));
       setNotice(`${updated.testName} ${reviewStatus.toLowerCase()}.`);
     } catch (reviewError) {
-      setError(reviewError.message);
+      setError(reviewError);
     } finally {
       setReviewingId(null);
     }
@@ -85,7 +86,7 @@ export default function TestsPage() {
       />
 
       {loading ? <Loading label="Loading tests…" /> : null}
-      {error ? <StatusMessage type="error">{error}</StatusMessage> : null}
+      <ErrorNotice error={error} onRetry={loadTests} />
       {notice ? <StatusMessage type="success">{notice}</StatusMessage> : null}
       {!loading && !error && tests.length === 0 ? (
         <EmptyState
@@ -97,7 +98,7 @@ export default function TestsPage() {
       ) : null}
 
       {tests.length > 0 ? (
-        <section className="panel">
+        <section className="panel" aria-busy={loading}>
           <div className="panel__heading panel__heading--wrap">
             <div>
               <h2>Test definitions</h2>

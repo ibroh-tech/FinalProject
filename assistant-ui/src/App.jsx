@@ -8,6 +8,7 @@ import GeneratePage from './pages/GeneratePage';
 import TestsPage from './pages/TestsPage';
 import RunPage from './pages/RunPage';
 import ResultsPage from './pages/ResultsPage';
+import EvaluationPage from './pages/EvaluationPage';
 
 function NotFound() {
   return (
@@ -35,6 +36,7 @@ export default function App() {
             <Route path="tests" element={<TestsPage />} />
             <Route path="run" element={<RunPage />} />
             <Route path="results" element={<ResultsPage />} />
+            <Route path="evaluation" element={<EvaluationPage />} />
           </Route>
           <Route path="*" element={<NotFound />} />
         </Route>

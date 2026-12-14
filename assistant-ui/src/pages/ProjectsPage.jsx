@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import PageHeader from '../components/PageHeader';
-import StatusMessage from '../components/StatusMessage';
+import ErrorNotice from '../components/ErrorNotice';
 import Loading from '../components/Loading';
 import EmptyState from '../components/EmptyState';
 
@@ -26,7 +26,7 @@ export default function ProjectsPage() {
     try {
       setProjects((await api.listProjects()) || []);
     } catch (error) {
-      setLoadError(error.message);
+      setLoadError(error);
     } finally {
       setLoading(false);
     }
@@ -42,6 +42,10 @@ export default function ProjectsPage() {
       setCreateError('Give the project a name first.');
       return;
     }
+    if (name.trim().length < 3) {
+      setCreateError('Use at least 3 characters for the project name.');
+      return;
+    }
     setCreating(true);
     setCreateError('');
     try {
@@ -51,7 +55,7 @@ export default function ProjectsPage() {
       });
       navigate(`/projects/${project.id}/specification`);
     } catch (error) {
-      setCreateError(error.message);
+      setCreateError(error);
     } finally {
       setCreating(false);
     }
@@ -77,7 +81,7 @@ export default function ProjectsPage() {
             </button>
           </div>
 
-          {loadError ? <StatusMessage type="error">{loadError}</StatusMessage> : null}
+          <ErrorNotice error={loadError} onRetry={loadProjects} />
           {loading ? <Loading label="Loading projects…" /> : null}
           {!loading && !loadError && projects.length === 0 ? (
             <EmptyState
@@ -131,7 +135,7 @@ export default function ProjectsPage() {
                 rows={3}
               />
             </label>
-            {createError ? <StatusMessage type="error">{createError}</StatusMessage> : null}
+            <ErrorNotice error={createError} />
             <button className="button" type="submit" disabled={creating}>
               {creating ? 'Creating…' : 'Create project'}
             </button>

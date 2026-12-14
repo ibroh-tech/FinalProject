@@ -4,6 +4,7 @@ import { api } from '../api';
 import PageHeader from '../components/PageHeader';
 import Loading from '../components/Loading';
 import StatusMessage from '../components/StatusMessage';
+import ErrorNotice from '../components/ErrorNotice';
 
 export default function RunPage() {
   const { project } = useOutletContext();
@@ -24,7 +25,7 @@ export default function RunPage() {
       })
       .catch((loadError) => {
         if (active) {
-          setError(loadError.message);
+          setError(loadError);
         }
       })
       .finally(() => {
@@ -46,7 +47,7 @@ export default function RunPage() {
     try {
       setSummary(await api.execute(project.id));
     } catch (runError) {
-      setError(runError.message);
+      setError(runError);
     } finally {
       setRunning(false);
     }
@@ -61,7 +62,7 @@ export default function RunPage() {
       />
 
       <div className="split">
-        <section className="panel">
+        <section className="panel" aria-busy={running}>
           <h2>Ready to execute</h2>
           {loading ? <Loading label="Checking approved tests…" /> : null}
           {!loading ? (
@@ -84,7 +85,7 @@ export default function RunPage() {
           >
             {running ? 'Running tests…' : 'Run approved tests'}
           </button>
-          {error ? <StatusMessage type="error">{error}</StatusMessage> : null}
+          <ErrorNotice error={error} />
           {summary ? (
             <div className="result-block">
               <h3>Execution complete</h3>

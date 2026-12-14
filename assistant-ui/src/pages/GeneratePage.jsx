@@ -3,6 +3,12 @@ import { Link, useOutletContext } from 'react-router-dom';
 import { api } from '../api';
 import PageHeader from '../components/PageHeader';
 import StatusMessage from '../components/StatusMessage';
+import ErrorNotice from '../components/ErrorNotice';
+import { describeGenerationFailure } from '../errors';
+
+function failureHints(failures) {
+  return [...new Set((failures || []).map(describeGenerationFailure).filter(Boolean))];
+}
 
 export default function GeneratePage() {
   const { project } = useOutletContext();
@@ -17,7 +23,7 @@ export default function GeneratePage() {
     try {
       setSummary(await api.generate(project.id));
     } catch (generateError) {
-      setError(generateError.message);
+      setError(generateError);
     } finally {
       setGenerating(false);
     }
@@ -32,7 +38,7 @@ export default function GeneratePage() {
       />
 
       <div className="split">
-        <section className="panel">
+        <section className="panel" aria-busy={generating}>
           <h2>Run generation</h2>
           <p className="muted">
             The backend sends one prompt per endpoint, validates every returned definition, and
@@ -41,7 +47,7 @@ export default function GeneratePage() {
           <button className="button" type="button" onClick={generate} disabled={generating}>
             {generating ? 'Generating… please wait' : 'Generate tests for this project'}
           </button>
-          {error ? <StatusMessage type="error">{error}</StatusMessage> : null}
+          <ErrorNotice error={error} />
           {summary ? (
             <div className="result-block">
               <h3>Generation summary</h3>
@@ -67,10 +73,15 @@ export default function GeneratePage() {
                 <StatusMessage type="error">
                   <strong>{summary.failures.length} endpoint generation(s) failed.</strong>
                   <ul>
-                    {summary.failures.map((failure) => (
-                      <li key={failure}>{failure}</li>
+                    {summary.failures.map((failure, index) => (
+                      <li key={`${index}-${failure}`}>{failure}</li>
                     ))}
                   </ul>
+                  {failureHints(summary.failures).map((hint) => (
+                    <p className="status__hint" key={hint}>
+                      {hint}
+                    </p>
+                  ))}
                 </StatusMessage>
               ) : (
                 <StatusMessage type="success">
