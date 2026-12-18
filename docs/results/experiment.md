@@ -3,6 +3,10 @@
 This document explains how the manual and Gemini approaches were compared. The raw values are in
 `docs/results/experiment.csv`; per-defect details are in `docs/results/experiment-defects.csv`.
 
+Week 15 turned these files into the dissertation analysis: [`week15-summary.md`](week15-summary.md)
+holds the validated summary tables and charts, and
+[`../dissertation/evaluation.md`](../dissertation/evaluation.md) is the evaluation chapter.
+
 ## Setup
 
 - System under test: the 15-endpoint Spring Boot sample API in `sample-api/`.

@@ -1595,3 +1595,155 @@ experiment result. The experiment data remains `docs/results/experiment.csv`.
 Re-run any experiment that had problems, build summary tables and charts from
 `docs/results/experiment.csv`, analyse why each approach performed as it did, and write the
 evaluation, limitations and threats-to-validity chapters.
+
+## Week 15 — Final experiments and analysis
+
+**Goal:** conclusions you can defend.
+
+**Dates:** 2026-12-18
+
+**Branch:** `develop`
+
+### Tasks from the brief
+
+- [x] Re-run any experiment that had problems; keep a note of why.
+- [x] Build summary tables and charts from `experiment.csv` (coverage, mutation score, defects
+      detected, validity, time).
+- [x] Analyse why each approach performed as it did: wrong AI expectations, missed boundary cases
+      and the cases where AI helped.
+- [x] Write the evaluation, limitations and threats-to-validity chapters (single model, small
+      sample API, non-determinism, free-tier limits).
+- [x] Every claim in the evaluation chapter is backed by a number in a data file; limitations are
+      stated honestly.
+- [x] Do not change the data: the analysis script only reads the CSV files.
+
+### Re-run assessment
+
+No recorded experiment was invalid. The manual numbers (94.24% line, 78.72% branch, 89.58%
+mutation, 6/6 defects) were already reproduced across independent measurements in Weeks 4, 10 and
+12 (`docs/baseline.md`, `docs/results/coverage.md`, `docs/results/experiment.csv`). The three
+Gemini runs in Week 12 are the required repeats.
+
+The Gemini runs were **not** repeated in Week 15 because this environment has no `GEMINI_API_KEY`
+(`$env:GEMINI_API_KEY` empty), the free-tier quota cannot be spent without the user's key, and the
+brief forbids changing the data. The known issues in the AI runs are data, not faults: 16–17 failed
+tests per run are wrong expectations against a freshly reset database and the fixed path ID `1`,
+and `mutation_score = NA` is structural because PIT needs JUnit tests. Both are recorded as
+limitations instead of being hidden by a rerun.
+
+### What was built
+
+| Area | Result |
+|------|--------|
+| Analysis script | `scripts/analyze-experiment.py` (stdlib + Pillow), read-only for the CSV files |
+| Data validation | 25 consistency checks (sums, approvals, defect detail, development ≥ generation) |
+| Summary document | `docs/results/week15-summary.md`: missing values, checks, per-run and mean/range tables, outlier and spread analysis, defect matrix |
+| Charts | `docs/results/charts/coverage-mutation.png`, `validity-and-defects.png`, `defect-detection-matrix.png`, `time-by-run.png` |
+| Evaluation chapter | `docs/dissertation/evaluation.md` |
+| Limitations chapter | `docs/dissertation/limitations.md` |
+| Threats-to-validity chapter | `docs/dissertation/threats-to-validity.md` |
+| Chapter index | `docs/dissertation/README.md` |
+| Cross-links | `docs/results/experiment.md`, `README.md`, dissertation drafts |
+
+### Summary values produced
+
+| Metric | Manual | Gemini mean (range) |
+|--------|-------:|--------------------:|
+| Line coverage | 94.24% | 58.12% (56.48–59.08) |
+| Branch coverage | 78.72% | 16.06% (14.89–17.02) |
+| Mutation score | 89.58% (43/48) | n/a |
+| Validity rate | 100.00% (by construction) | 92.75% (91.80–93.22) |
+| Pass rate | 100.00% | 70.49% (69.64–70.91) |
+| Defects detected | 6/6 | 1/6 per run (3/18 overall) |
+| Generation time | n/a | 39.27 s (34.73–42.09) |
+| Execution time | 23.57 s (full Maven build) | 1.17 s (request run) |
+| Development time | n/a | 39.45 s (34.90–42.27) |
+
+Missing values reported by the script: `mutation_score` for the three Gemini rows and
+`development_seconds` for the manual row. `failed_endpoints` is blank for all rows, which means no
+endpoint generation failed. No run exceeds the 2σ threshold; the largest run-to-run spreads are
+generation time 7.36 s, development time 7.37 s, line coverage 2.60 points and branch coverage
+2.13 points.
+
+### Analysis findings written into the chapter
+
+1. The OpenAPI schema documents `age` 1–120 and `quantity` 1–1000 and the v1 prompt embeds the
+   request schema, yet no Gemini run detected the two age-boundary defects; boundary information
+   was available and not used.
+2. `TestDefinition` is a single request with no fixtures, and path parameters are executed with the
+   fixed ID `1`, so the order-transition and stock defects (04, 05, 06) are structurally out of
+   reach; the manual suite arranges that state through REST Assured.
+3. `PromptTemplate` does not send the operation `description`, so the order lifecycle rules written
+   in `docs/openapi.json` never reached the model.
+4. The only detected AI defect (duplicate-email status) is documented as a response code; all
+   three runs found it, and incidental shared state between sequential definitions is the most
+   plausible mechanism for arranging the duplicate user.
+5. AI strengths measured here: 59–61 definitions across all 15 operations in 34.73–42.09 s, no
+   structural rejection (`schema_invalid_count = 0`), and no unique defect find beyond the manual
+   suite.
+
+### Verification record
+
+| Check | Command/result | Result |
+|-------|----------------|--------|
+| Analysis script | `python scripts/analyze-experiment.py` | exit 0; summary and four PNGs rewritten |
+| Consistency checks | script output | **25/25 passed** |
+| Data unchanged | `git status docs/results/experiment.csv docs/results/experiment-defects.csv` | clean; the script never writes them |
+| Summary numbers | `week15-summary.md` | means/ranges match the CSV values (94.24/78.72; 58.12/16.06) |
+| Missing values | `week15-summary.md` | mutation NA ×3, manual development NA, blank failed endpoints explained |
+| Outliers | `week15-summary.md` | none above 2σ; spread table included |
+| Chart files | Pillow output | 4 PNGs: 1200×720, 1200×620, 1200×558, 1200×720 |
+| Chart structure | pixel scan | coverage 4 line + 4 branch + 1 mutation bars; validity 4+4 bars; time 3+4+3 bars; defect matrix 6×4 cells with only defect 03 `yes` for Gemini |
+| Chapters | manual review | every table names its data source; limitations and threats chapters link to evidence |
+| Branch policy | commit | Week 15 on `develop` and pushed |
+
+The chart images were generated and checked structurally (dimensions, expected number of bars per
+series, matrix cell colours); visual inspection by a human was not possible in this environment.
+
+### Decisions made
+
+1. Put the analysis in a committed, re-runnable script instead of hand-written numbers, so every
+   table can be regenerated from the CSV files.
+2. Keep the script read-only for the data files; it writes only the summary and charts.
+3. Use Pillow for charts (already available in the environment) rather than adding matplotlib or a
+   browser step.
+4. Report means and ranges with n = 3, and explicitly warn that the 2σ outlier test has little
+   power.
+5. Keep validity and pass rate separate, and state that manual 100% validity is by construction.
+6. Write three separate dissertation chapter files so Week 16 can add the remaining chapters
+   without restructuring.
+7. Cite the exact file and column for every number instead of relying on narrative memory.
+8. Do not rerun the Gemini experiment without a key or quota, and record that decision rather than
+   silently leaving the data as-is.
+
+### Known problems / risks
+
+- The analysis is descriptive only: no confidence intervals, no hypothesis tests, n = 3 AI runs and
+  n = 1 manual run.
+- Per-test failure reasons are not in the committed data, so the "wrong expectations" explanation
+  is labelled qualitative; a rerun with result export would be needed to quantify it.
+- The chart images were not visually inspected by a human or a vision-capable reviewer.
+- The manual suite is AI-assisted, so development time is `NA` and the baseline is not a pure human
+  authoring baseline.
+- The defect matrix for the manual suite is parsed from the Markdown table in
+  `docs/results/defect-detection.md`; reformatting that file would break the parser (the script
+  then reports `None` cells rather than wrong values).
+- Mutation score has no AI counterpart, so the strongest effectiveness metric covers only one
+  approach.
+- The dissertation chapters use provisional chapter numbers and a plain Markdown layout; the
+  university template and reference style still need to be applied in Week 16.
+- Gemini model drift remains a reproducibility risk for any future rerun.
+
+### Week 15 summary (5 lines)
+
+1. Added `scripts/analyze-experiment.py`, which validates the experiment data with 25 checks and writes the Week 15 summary plus four charts.
+2. Quantified the comparison: manual 94.24%/78.72% coverage, 89.58% mutation, 6/6 defects versus Gemini 58.12%/16.06% and 1/6 defects.
+3. Explained the gap through unused boundary information, a single-request definition format and a prompt that omits operation descriptions.
+4. Wrote the evaluation, limitations and threats-to-validity chapters with every claim tied to a data file.
+5. Did not rerun the Gemini experiment (no API key/quota) and documented why the existing three runs remain the data of record.
+
+### Next week (Week 16)
+
+Complete the introduction, literature review, design/implementation and conclusion chapters; add
+the architecture, workflow and data-model diagrams, screenshots and references in the university
+style; run a final clean-checkout end-to-end test; tag the release; and rehearse the demo.

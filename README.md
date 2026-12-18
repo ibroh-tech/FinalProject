@@ -4,16 +4,15 @@ Dissertation project by Ibrohim. The assistant reads an OpenAPI specification, a
 (Google Gemini) for structured JSON test definitions, validates them, executes them with
 REST Assured against a sample Spring Boot API, and evaluates the result with JaCoCo and PIT.
 
-**Current status: Week 14 complete on the `develop` branch** — the dashboard now has an evaluation
-page (coverage, mutation, defects and validity with bar charts and a comparison table), readable
-error messages for failed API calls, input validation for project and specification uploads, and a
-Documentation/README setup path that a new person can follow. The assistant API returns one error
-shape (`status`, `error`, `message`, `path`, `details`) for 400/404/409/415/500 responses, and
-`evaluation_reports` now also stores PIT mutation and controlled-defect metrics. The full Week 12
-experiment remains the source of truth: manual **94.24%/78.72%** coverage, **89.58%** mutation and
-**6/6** defects; Gemini averaged **58.12%/16.06%** and **1/6** defects. All **52 backend tests**
-pass; the UI production build and a browser flow pass. `main` contains Weeks 1–2, and Weeks 3–14
-are on `develop`.
+**Current status: Week 15 complete on the `develop` branch** — the experiment has been analysed
+and written up. `scripts/analyze-experiment.py` validates the raw CSV files (25 consistency checks),
+writes `docs/results/week15-summary.md` with mean/range tables plus missing-value and outlier
+analysis, and renders four charts under `docs/results/charts/`. The dissertation drafts in
+`docs/dissertation/` cover the evaluation chapter, limitations and threats to validity, with every
+number traced to a data file. Headline results: manual **94.24% line / 78.72% branch** coverage,
+**89.58%** mutation and **6/6** defects; Gemini **58.12% / 16.06%** coverage and **1/6** defects in
+each of three runs. All **52 backend tests** pass; the UI production build and a browser flow pass.
+`main` contains Weeks 1–2, and Weeks 3–15 are on `develop`.
 
 ## Repository layout
 
@@ -40,6 +39,7 @@ in the browser. See [`assistant-ui/README.md`](assistant-ui/README.md) for its l
 | Git            | any recent version |
 | Node.js        | 20.19+ (built with Node 26) and npm |
 | Maven          | optional — Maven Wrapper (`mvnw` / `mvnw.cmd`) is included in both projects |
+| Python         | 3.10+ for the experiment and analysis scripts; `pillow` is needed for the Week 15 charts |
 
 ## 1. Start PostgreSQL
 
@@ -694,6 +694,45 @@ AI definitions are HTTP-level tests.
 The resulting values and limitations are summarised in
 [`docs/results/experiment.md`](docs/results/experiment.md).
 
+## Experiment analysis (Week 15)
+
+`scripts/analyze-experiment.py` turns the committed data into the evidence used by the
+dissertation. It only reads `docs/results/experiment.csv`,
+`docs/results/experiment-defects.csv` and `docs/results/defect-detection.md`; it never changes the
+data.
+
+```bash
+python scripts/analyze-experiment.py
+```
+
+It requires Pillow for the charts (`python -m pip install pillow`). It produces:
+
+- `docs/results/week15-summary.md` — data-quality checks, missing values, per-run table,
+  per-approach means and ranges, outlier/spread analysis, defect matrix and figure links;
+- `docs/results/charts/coverage-mutation.png`;
+- `docs/results/charts/validity-and-defects.png`;
+- `docs/results/charts/defect-detection-matrix.png`;
+- `docs/results/charts/time-by-run.png`.
+
+The script re-derives the totals before writing the summary: `generated = valid + invalid`,
+`executed = passed + failed + invalid + error`, `defects_detected` equal to the `YES` rows of the
+per-defect file, and so on. All 25 checks pass on the committed data; a failed check is printed and
+marked `FAIL` in the summary.
+
+Dissertation drafts live in `docs/dissertation/`:
+
+| File | Content |
+|------|---------|
+| [`evaluation.md`](docs/dissertation/evaluation.md) | Evaluation chapter: method, results, analysis, data quality |
+| [`limitations.md`](docs/dissertation/limitations.md) | Limitations: scope, measurement, design, data, environment |
+| [`threats-to-validity.md`](docs/dissertation/threats-to-validity.md) | Construct, internal, external and conclusion validity |
+
+Week 15 did not re-run the Gemini experiment: this environment has no `GEMINI_API_KEY`, and the
+brief says the analysis must not change the data. The manual numbers were already reproduced
+across Weeks 4, 10 and 12 (`docs/baseline.md`, `docs/results/coverage.md`,
+`docs/results/experiment.csv`), and the three Gemini runs are the required repeats. The
+re-run assessment and the failure taxonomy gap are recorded in `docs/progress.md`.
+
 ## Configuration
 
 All settings have local development defaults. Override them with environment variables
@@ -765,6 +804,11 @@ summary keeps the other endpoints' tests and lists the failed ones with a readab
 - [`docs/results/experiment.md`](docs/results/experiment.md) — full experiment design and interpretation.
 - [`docs/results/experiment.csv`](docs/results/experiment.csv) — one row per approach and run.
 - [`docs/results/experiment-defects.csv`](docs/results/experiment-defects.csv) — per-defect AI detection detail.
+- [`docs/results/week15-summary.md`](docs/results/week15-summary.md) — validated summary tables, outliers, missing values and charts.
+- [`docs/results/charts/`](docs/results/charts/) — coverage, validity/defects, defect-matrix and timing charts.
+- [`docs/dissertation/evaluation.md`](docs/dissertation/evaluation.md) — evaluation chapter draft.
+- [`docs/dissertation/limitations.md`](docs/dissertation/limitations.md) — limitations chapter draft.
+- [`docs/dissertation/threats-to-validity.md`](docs/dissertation/threats-to-validity.md) — threats-to-validity chapter draft.
 - [`docs/results/week13-ui-results.png`](docs/results/week13-ui-results.png) — dashboard result screenshot.
 - [`docs/results/week14-evaluation.png`](docs/results/week14-evaluation.png) — evaluation page screenshot.
 - [`docs/results/week14-error-state.png`](docs/results/week14-error-state.png) — readable error state screenshot.
@@ -992,6 +1036,34 @@ The browser smoke screenshot is [`docs/results/week13-ui-results.png`](docs/resu
 The evaluation page screenshot is [`docs/results/week14-evaluation.png`](docs/results/week14-evaluation.png)
 and the readable error state is [`docs/results/week14-error-state.png`](docs/results/week14-error-state.png).
 
-See [`docs/results/experiment.md`](docs/results/experiment.md) for the interpretation and
+### Week 15
+
+| Requirement | Status |
+|-------------|--------|
+| Re-run any experiment that had problems | Assessed: no run was invalid; the AI runs cannot be repeated without `GEMINI_API_KEY`, and the manual numbers reproduce across Weeks 4, 10 and 12. Recorded in `docs/progress.md` |
+| Summary tables from `experiment.csv` (mean and range) | Done — `docs/results/week15-summary.md`, generated by `scripts/analyze-experiment.py` |
+| Charts as images | Done — four PNGs in `docs/results/charts/` |
+| Analyse why each approach performed as it did | Done — evaluation chapter, Section 5.4 |
+| Evaluation chapter | Done — [`docs/dissertation/evaluation.md`](docs/dissertation/evaluation.md) |
+| Limitations chapter | Done — [`docs/dissertation/limitations.md`](docs/dissertation/limitations.md) |
+| Threats-to-validity chapter | Done — [`docs/dissertation/threats-to-validity.md`](docs/dissertation/threats-to-validity.md) |
+| Every claim backed by a number in a data file | Done — each table names its CSV columns or source document |
+| Data left unchanged | Done — the analysis script is read-only for the CSV files |
+| Data-quality checks | Done — **25/25 checks pass**; missing values and outliers reported |
+| Branch policy | Week 15 committed on `develop` and pushed |
+
+The analysis produced these summary values (see `week15-summary.md` for the full tables):
+
+| Metric | Manual | Gemini mean (range) |
+|--------|-------:|--------------------:|
+| Line coverage | 94.24% | 58.12% (56.48–59.08) |
+| Branch coverage | 78.72% | 16.06% (14.89–17.02) |
+| Mutation score | 89.58% | n/a |
+| Validity rate | 100.00% (by construction) | 92.75% (91.80–93.22) |
+| Defects detected | 6/6 | 1/6 per run |
+| Generation time | n/a | 39.27 s (34.73–42.09) |
+
+See [`docs/results/experiment.md`](docs/results/experiment.md) for the experiment design,
+[`docs/results/week15-summary.md`](docs/results/week15-summary.md) for the validated numbers and
 [`docs/progress.md`](docs/progress.md) for exact commands and observed output. PIT currently
 covers the selected service classes rather than every application class.
